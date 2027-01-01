@@ -73,6 +73,7 @@ import { StepsModal } from './components/StepsModal';
 import { SlotAddModal } from './components/SlotAddModal';
 import { EditFoodModal } from './components/EditFoodModal';
 import { SettingsModal } from './components/SettingsModal';
+import { LoginScreen } from './components/LoginScreen';
 
 type Tab = 'today' | 'train' | 'diet' | 'analytics';
 
@@ -110,6 +111,12 @@ function buildInitialSets(ex: ExerciseDef, prev: SetLog[] | null): SetLog[] {
 
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadState());
+  const [authState, setAuthState] = useState<{
+    checked: boolean;
+    configured: boolean;
+    authenticated: boolean;
+    email?: string;
+  }>({ checked: false, configured: false, authenticated: true });
   const [tab, setTab] = useState<Tab>('today');
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateStr());
   const [selectedDayKey, setSelectedDayKey] = useState<DayKey>(() => getDayKeyForDate());
@@ -149,6 +156,37 @@ export default function App() {
   useEffect(() => {
     saveState(state);
   }, [state]);
+
+  // Verify server-side HttpOnly session cookie (when AUTH_* env vars are set on Vercel)
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth', { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : { configured: false, authenticated: true }))
+      .then((d: { configured?: boolean; authenticated?: boolean; email?: string }) => {
+        if (!active) return;
+        setAuthState({
+          checked: true,
+          configured: Boolean(d.configured),
+          authenticated: d.configured ? Boolean(d.authenticated) : true,
+          email: d.email,
+        });
+      })
+      .catch(() => {
+        if (active) setAuthState({ checked: true, configured: false, authenticated: true });
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSignOut = async () => {
+    try {
+      await fetch('/api/auth', { method: 'DELETE', credentials: 'same-origin' });
+    } catch {
+      // ignore
+    }
+    setAuthState((prev) => ({ ...prev, authenticated: false, email: undefined }));
+  };
 
   // Handle ?steps=XXXX URL quick-sync
   useEffect(() => {
@@ -467,6 +505,16 @@ export default function App() {
       setToast('Copy failed');
     }
   };
+
+  if (authState.configured && !authState.authenticated) {
+    return (
+      <LoginScreen
+        onSuccess={(email) =>
+          setAuthState({ checked: true, configured: true, authenticated: true, email })
+        }
+      />
+    );
+  }
 
   return (
     <div className="app-shell">
@@ -1567,6 +1615,8 @@ export default function App() {
         onImportClick={() => fileInputRef.current?.click()}
         onCopyWatchUrl={copyWatchUrl}
         onRequestReset={() => resetDialogRef.current?.showModal()}
+        authEmail={authState.email}
+        onSignOut={authState.configured ? handleSignOut : undefined}
         onClose={() => setSettingsOpen(false)}
       />
 

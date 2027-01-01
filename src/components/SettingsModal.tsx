@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { X, Download, Upload, Copy, RotateCcw, Sparkles } from 'lucide-react';
+import { X, Download, Upload, Copy, RotateCcw, Sparkles, LogOut } from 'lucide-react';
 import { getSavedGeminiKey, setSavedGeminiKey } from '../lib/foodEstimator';
 import { attachDialogLightDismissFallback, type UserGoals } from '../lib/storage';
 
@@ -11,6 +11,8 @@ interface SettingsModalProps {
   onImportClick: () => void;
   onCopyWatchUrl: () => void;
   onRequestReset: () => void;
+  authEmail?: string;
+  onSignOut?: () => void;
   onClose: () => void;
 }
 
@@ -22,6 +24,8 @@ export function SettingsModal({
   onImportClick,
   onCopyWatchUrl,
   onRequestReset,
+  authEmail,
+  onSignOut,
   onClose,
 }: SettingsModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -196,6 +200,19 @@ export function SettingsModal({
           >
             <RotateCcw size={14} /> Reset to Day 1 (Jan 1)
           </button>
+          {onSignOut && (
+            <button
+              type="button"
+              className="btn btn-soft btn-sm btn-full"
+              style={{ marginTop: '0.55rem' }}
+              onClick={() => {
+                ref.current?.close();
+                onSignOut();
+              }}
+            >
+              <LogOut size={14} /> Sign Out{authEmail ? ` (${authEmail})` : ''}
+            </button>
+          )}
         </div>
       </div>
     </dialog>

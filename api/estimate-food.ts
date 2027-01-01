@@ -1,5 +1,8 @@
+import { getAuthConfig, getAuthenticatedEmail } from './_auth.js';
+
 interface VercelReq {
   method?: string;
+  headers?: Record<string, string | string[] | undefined>;
   body?: {
     text?: string;
     imageBase64?: string;
@@ -43,6 +46,16 @@ export default async function handler(req: VercelReq, res: VercelRes) {
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed' });
     return;
+  }
+
+  // Require valid signed session cookie whenever auth env vars are configured
+  if (getAuthConfig()) {
+    const rawCookie = req.headers?.cookie;
+    const cookieStr = Array.isArray(rawCookie) ? rawCookie.join('; ') : rawCookie;
+    if (!getAuthenticatedEmail(cookieStr)) {
+      res.status(401).json({ error: 'Sign in required.' });
+      return;
+    }
   }
 
   const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
