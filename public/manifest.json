@@ -1,0 +1,18 @@
+{
+  "name": "CoreCut — 6-Pack Tracker",
+  "short_name": "CoreCut",
+  "description": "Personal workout, Samsung Watch steps, Gujarati veg diet with AI macro estimator, and analytics.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

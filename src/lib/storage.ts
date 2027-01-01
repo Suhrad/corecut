@@ -1,0 +1,341 @@
+import type { DayKey } from '../data/program';
+
+export const START_DATE = '2027-01-01'; // Clean Day 1 start — no fake past data!
+
+export interface SetLog {
+  weight: number;
+  reps: number;
+  done: boolean;
+}
+
+export interface CardioLog {
+  minutes: number;
+  incline: number;
+  speed: number;
+  done: boolean;
+}
+
+export interface CustomFoodItem {
+  id: string;
+  name: string;
+  calories: number;
+  protein: number;
+  carbs?: number;
+  fat?: number;
+  serving?: string;
+  source?: 'ai' | 'local' | 'manual' | 'preset';
+}
+
+export interface DailyLog {
+  date: string;
+  steps: number;
+  stepsUpdatedAt?: string;
+  waterMl: number;
+  postureDone: boolean;
+  checkedPostureIds: string[];
+  checkedMeals: string[];
+  customFoods: CustomFoodItem[];
+  checkedRules: string[];
+  workoutSets: Record<string, SetLog[]>;
+  cardio?: CardioLog;
+  sleepHours?: number;
+}
+
+export interface WeightEntry {
+  date: string;
+  kg: number;
+}
+
+export interface WaistEntry {
+  date: string;
+  cm: number;
+}
+
+export interface UserGoals {
+  startDate: string;
+  startWeight: number;
+  targetWeight: number;
+  stepsGoal: number;
+  caloriesGoal: number;
+  proteinGoal: number;
+  waterMlGoal: number;
+  sleepGoal: number;
+}
+
+export interface AppState {
+  version: number;
+  goals: UserGoals;
+  days: Record<string, DailyLog>;
+  weightHistory: WeightEntry[];
+  waistHistory: WaistEntry[];
+}
+
+const STORAGE_KEY = 'corecut_app_state_v2';
+
+export function getLocalDateStr(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getDayKeyForDate(date = new Date()): DayKey {
+  const map: DayKey[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+  return map[date.getDay()];
+}
+
+export function addDays(dateStr: string, delta: number): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + delta);
+  return getLocalDateStr(dt);
+}
+
+export function daysBetween(startStr: string, endStr: string): number {
+  const [sy, sm, sd] = startStr.split('-').map(Number);
+  const [ey, em, ed] = endStr.split('-').map(Number);
+  const a = new Date(sy, sm - 1, sd).getTime();
+  const b = new Date(ey, em - 1, ed).getTime();
+  return Math.max(0, Math.round((b - a) / 86400000));
+}
+
+export function formatShortDate(dateStr: string): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+}
+
+export function formatWeekdayShort(dateStr: string): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.toLocaleDateString('en-IN', { weekday: 'short' });
+}
+
+export function createEmptyDailyLog(date: string): DailyLog {
+  return {
+    date,
+    steps: 0,
+    waterMl: 0,
+    postureDone: false,
+    checkedPostureIds: [],
+    checkedMeals: [],
+    customFoods: [],
+    checkedRules: [],
+    workoutSets: {},
+  };
+}
+
+export function getDefaultState(): AppState {
+  const today = getLocalDateStr();
+  const startDate = today >= START_DATE ? START_DATE : today;
+  return {
+    version: 2,
+    goals: {
+      startDate,
+      startWeight: 93,
+      targetWeight: 77,
+      stepsGoal: 10000,
+      caloriesGoal: 2135,
+      proteinGoal: 155,
+      waterMlGoal: 3500,
+      sleepGoal: 7.5,
+    },
+    days: {
+      [today]: createEmptyDailyLog(today),
+    },
+    weightHistory: [{ date: today, kg: 93 }],
+    waistHistory: [],
+  };
+}
+
+export function loadState(): AppState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return getDefaultState();
+    const parsed = JSON.parse(raw) as AppState;
+    if (!parsed || typeof parsed !== 'object' || !parsed.goals || !parsed.days) {
+      return getDefaultState();
+    }
+    return {
+      ...getDefaultState(),
+      ...parsed,
+      goals: { ...getDefaultState().goals, ...parsed.goals },
+    };
+  } catch {
+    return getDefaultState();
+  }
+}
+
+export function saveState(state: AppState): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getDailyLog(state: AppState, date: string): DailyLog {
+  return state.days[date] ?? createEmptyDailyLog(date);
+}
+
+export function getPreviousSetsForExercise(
+  state: AppState,
+  exerciseId: string,
+  beforeDate: string
+): SetLog[] | null {
+  const dates = Object.keys(state.days)
+    .filter((d) => d < beforeDate)
+    .sort()
+    .reverse();
+  for (const d of dates) {
+    const sets = state.days[d]?.workoutSets?.[exerciseId];
+    if (sets && sets.some((s) => s.done)) return sets;
+  }
+  return null;
+}
+
+export interface ExercisePR {
+  exerciseId: string;
+  bestWeight: number;
+  bestReps: number;
+  est1RM: number;
+  date: string;
+}
+
+export function computeExercisePRs(state: AppState): Record<string, ExercisePR> {
+  const prs: Record<string, ExercisePR> = {};
+  for (const [date, log] of Object.entries(state.days)) {
+    for (const [exerciseId, sets] of Object.entries(log.workoutSets || {})) {
+      for (const s of sets) {
+        if (!s.done || s.reps <= 0) continue;
+        const e1rm = s.weight > 0 ? s.weight * (1 + s.reps / 30) : s.reps;
+        const existing = prs[exerciseId];
+        if (!existing || e1rm > existing.est1RM) {
+          prs[exerciseId] = {
+            exerciseId,
+            bestWeight: s.weight,
+            bestReps: s.reps,
+            est1RM: Math.round(e1rm * 10) / 10,
+            date,
+          };
+        }
+      }
+    }
+  }
+  return prs;
+}
+
+export function getStepStreak(state: AppState, today = getLocalDateStr()): number {
+  let streak = 0;
+  let cursor = today;
+  if ((state.days[cursor]?.steps ?? 0) < state.goals.stepsGoal) {
+    cursor = addDays(cursor, -1);
+  }
+  while (streak < 365 && cursor >= state.goals.startDate) {
+    if ((state.days[cursor]?.steps ?? 0) >= state.goals.stepsGoal) {
+      streak++;
+      cursor = addDays(cursor, -1);
+    } else {
+      break;
+    }
+  }
+  return streak;
+}
+
+// Returns real logged days starting from startDate (no fake pre-Jan-1 filler bars!)
+export function getJourneyDays(
+  state: AppState,
+  endDate = getLocalDateStr(),
+  maxDays = 14
+): { date: string; label: string; log: DailyLog }[] {
+  const start = state.goals.startDate;
+  const elapsed = daysBetween(start, endDate) + 1;
+  const count = Math.min(maxDays, Math.max(1, elapsed));
+  const out: { date: string; label: string; log: DailyLog }[] = [];
+  for (let i = count - 1; i >= 0; i--) {
+    const d = addDays(endDate, -i);
+    if (d < start) continue;
+    out.push({
+      date: d,
+      label: formatShortDate(d),
+      log: getDailyLog(state, d),
+    });
+  }
+  return out;
+}
+
+export function getLatestWeight(state: AppState): number {
+  if (state.weightHistory.length === 0) return state.goals.startWeight;
+  const sorted = [...state.weightHistory].sort((a, b) => a.date.localeCompare(b.date));
+  return sorted[sorted.length - 1].kg;
+}
+
+export function getLatestWaist(state: AppState): number | null {
+  if (state.waistHistory.length === 0) return null;
+  const sorted = [...state.waistHistory].sort((a, b) => a.date.localeCompare(b.date));
+  return sorted[sorted.length - 1].cm;
+}
+
+export function parseIncomingStepsFromUrl(): number | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get('steps');
+  if (!raw) return null;
+  const num = Math.round(Number(raw.replace(/,/g, '')));
+  if (!Number.isFinite(num) || num < 0 || num > 100000) return null;
+  return num;
+}
+
+export function clearIncomingUrlParams(): void {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  url.searchParams.delete('steps');
+  window.history.replaceState({}, '', url.pathname + url.hash);
+}
+
+export function playRestDoneTone(): void {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    [740, 988].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.07, ctx.currentTime + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.14 + 0.18);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + idx * 0.14);
+      osc.stop(ctx.currentTime + idx * 0.14 + 0.2);
+    });
+    if ('vibrate' in navigator) navigator.vibrate([100, 50, 100]);
+  } catch {
+    // ignore
+  }
+}
+
+export function attachDialogLightDismissFallback(dialog: HTMLDialogElement | null): () => void {
+  if (!dialog) return () => {};
+  if ('closedBy' in HTMLDialogElement.prototype) return () => {};
+  let pressedOutside = false;
+  const isOutside = (e: PointerEvent) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  const onDown = (e: PointerEvent) => {
+    pressedOutside = isOutside(e);
+  };
+  const onUp = (e: PointerEvent) => {
+    if (pressedOutside && isOutside(e)) dialog.close();
+  };
+  dialog.addEventListener('pointerdown', onDown);
+  dialog.addEventListener('pointerup', onUp);
+  return () => {
+    dialog.removeEventListener('pointerdown', onDown);
+    dialog.removeEventListener('pointerup', onUp);
+  };
+}
