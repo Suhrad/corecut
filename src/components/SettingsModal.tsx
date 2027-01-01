@@ -141,7 +141,7 @@ export function SettingsModal({
           <input
             className="text-input"
             type="password"
-            placeholder="AIza... (optional)"
+            placeholder="AQ... or AIza... (optional)"
             value={geminiKey}
             onChange={(e) => {
               setGeminiKey(e.target.value);
