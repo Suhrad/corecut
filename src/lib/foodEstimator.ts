@@ -347,7 +347,8 @@ export function estimateFoodLocally(rawText: string): EstimatedFood | null {
 
   if (items.length === 0) return null;
 
-  const roundedP = Math.round(totalP);
+  const roundedCal = items.reduce((s, it) => s + it.calories, 0);
+  const roundedP = items.reduce((s, it) => s + it.protein, 0);
   const note =
     roundedP < 15
       ? `Low protein (${roundedP}g) for this ${slot.toLowerCase()} — consider adding paneer, soya, curd, or whey.`
@@ -358,7 +359,7 @@ export function estimateFoodLocally(rawText: string): EstimatedFood | null {
     slot,
     time,
     serving: `${items.length} item${items.length > 1 ? 's' : ''}`,
-    calories: Math.round(totalCal),
+    calories: roundedCal,
     protein: roundedP,
     carbs: Math.round(totalC),
     fat: Math.round(totalF),
