@@ -1,6 +1,7 @@
 import type { DayKey } from '../data/program';
+import type { MealSlot } from './foodEstimator';
 
-export const START_DATE = '2027-01-01'; // Clean Day 1 start — no fake past data!
+export const START_DATE = '2027-01-01';
 
 export interface SetLog {
   weight: number;
@@ -15,19 +16,23 @@ export interface CardioLog {
   done: boolean;
 }
 
-export interface CustomFoodItem {
+export interface FoodLogEntry {
   id: string;
   name: string;
+  slot: MealSlot;
+  time: string;
   calories: number;
   protein: number;
-  carbs?: number;
-  fat?: number;
-  serving?: string;
-  slot?: 'Breakfast' | 'Lunch' | 'Snack' | 'Dinner';
-  time?: string;
+  carbs: number;
+  fat: number;
+  baseCalories?: number;
+  baseProtein?: number;
+  baseCarbs?: number;
+  baseFat?: number;
+  qtyMultiplier?: number;
   photoThumb?: string;
-  items?: { label: string; calories: number; protein: number }[];
-  source?: 'ai' | 'local' | 'manual' | 'preset';
+  serving?: string;
+  source?: 'ai' | 'local' | 'manual' | 'plan' | 'recent';
 }
 
 export interface DailyLog {
@@ -37,8 +42,7 @@ export interface DailyLog {
   waterMl: number;
   postureDone: boolean;
   checkedPostureIds: string[];
-  checkedMeals: string[];
-  customFoods: CustomFoodItem[];
+  foods: FoodLogEntry[];
   checkedRules: string[];
   workoutSets: Record<string, SetLog[]>;
   cardio?: CardioLog;
@@ -62,6 +66,8 @@ export interface UserGoals {
   stepsGoal: number;
   caloriesGoal: number;
   proteinGoal: number;
+  carbsGoal: number;
+  fatGoal: number;
   waterMlGoal: number;
   sleepGoal: number;
 }
@@ -74,7 +80,8 @@ export interface AppState {
   waistHistory: WaistEntry[];
 }
 
-const STORAGE_KEY = 'corecut_app_state_v2';
+const STORAGE_KEY = 'corecut_app_state_v3';
+const LEGACY_KEYS = ['corecut_app_state_v2', 'corecut_app_state_v1'];
 
 export function getLocalDateStr(date = new Date()): string {
   const y = date.getFullYear();
@@ -122,8 +129,7 @@ export function createEmptyDailyLog(date: string): DailyLog {
     waterMl: 0,
     postureDone: false,
     checkedPostureIds: [],
-    checkedMeals: [],
-    customFoods: [],
+    foods: [],
     checkedRules: [],
     workoutSets: {},
   };
@@ -133,7 +139,7 @@ export function getDefaultState(): AppState {
   const today = getLocalDateStr();
   const startDate = today >= START_DATE ? START_DATE : today;
   return {
-    version: 2,
+    version: 3,
     goals: {
       startDate,
       startWeight: 93,
@@ -141,6 +147,8 @@ export function getDefaultState(): AppState {
       stepsGoal: 10000,
       caloriesGoal: 2135,
       proteinGoal: 155,
+      carbsGoal: 220,
+      fatGoal: 65,
       waterMlGoal: 3500,
       sleepGoal: 7.5,
     },
@@ -152,19 +160,85 @@ export function getDefaultState(): AppState {
   };
 }
 
+function migrateLegacy(raw: string): AppState | null {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || !parsed.days || !parsed.goals) return null;
+    const def = getDefaultState();
+    const oldDays = parsed.days as Record<string, Record<string, unknown>>;
+    const newDays: Record<string, DailyLog> = {};
+    for (const [date, d] of Object.entries(oldDays)) {
+      const customFoods = Array.isArray(d.customFoods)
+        ? (d.customFoods as Record<string, unknown>[])
+        : [];
+      const existingFoods = Array.isArray(d.foods) ? (d.foods as FoodLogEntry[]) : [];
+      const migratedFoods: FoodLogEntry[] = [
+        ...existingFoods,
+        ...customFoods.map((cf, i) => ({
+          id: String(cf.id || `m-${date}-${i}`),
+          name: String(cf.name || 'Food'),
+          slot: (cf.slot as MealSlot) || 'Snack',
+          time: String(cf.time || ''),
+          calories: Number(cf.calories) || 0,
+          protein: Number(cf.protein) || 0,
+          carbs: Number(cf.carbs) || 0,
+          fat: Number(cf.fat) || 0,
+          baseCalories: Number(cf.calories) || 0,
+          baseProtein: Number(cf.protein) || 0,
+          baseCarbs: Number(cf.carbs) || 0,
+          baseFat: Number(cf.fat) || 0,
+          qtyMultiplier: 1,
+          photoThumb: typeof cf.photoThumb === 'string' ? cf.photoThumb : undefined,
+          source: (cf.source as FoodLogEntry['source']) || 'manual',
+        })),
+      ];
+      newDays[date] = {
+        date,
+        steps: Number(d.steps) || 0,
+        stepsUpdatedAt: typeof d.stepsUpdatedAt === 'string' ? d.stepsUpdatedAt : undefined,
+        waterMl: Number(d.waterMl) || 0,
+        postureDone: Boolean(d.postureDone),
+        checkedPostureIds: Array.isArray(d.checkedPostureIds) ? (d.checkedPostureIds as string[]) : [],
+        foods: migratedFoods,
+        checkedRules: Array.isArray(d.checkedRules) ? (d.checkedRules as string[]) : [],
+        workoutSets: (d.workoutSets as Record<string, SetLog[]>) || {},
+        cardio: d.cardio as CardioLog | undefined,
+        sleepHours: typeof d.sleepHours === 'number' ? d.sleepHours : undefined,
+      };
+    }
+    return {
+      version: 3,
+      goals: { ...def.goals, ...(parsed.goals as Partial<UserGoals>) },
+      days: newDays,
+      weightHistory: Array.isArray(parsed.weightHistory) ? (parsed.weightHistory as WeightEntry[]) : def.weightHistory,
+      waistHistory: Array.isArray(parsed.waistHistory) ? (parsed.waistHistory as WaistEntry[]) : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function loadState(): AppState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return getDefaultState();
-    const parsed = JSON.parse(raw) as AppState;
-    if (!parsed || typeof parsed !== 'object' || !parsed.goals || !parsed.days) {
-      return getDefaultState();
+    if (raw) {
+      const parsed = JSON.parse(raw) as AppState;
+      if (parsed?.goals && parsed?.days) {
+        return {
+          ...getDefaultState(),
+          ...parsed,
+          goals: { ...getDefaultState().goals, ...parsed.goals },
+        };
+      }
     }
-    return {
-      ...getDefaultState(),
-      ...parsed,
-      goals: { ...getDefaultState().goals, ...parsed.goals },
-    };
+    for (const k of LEGACY_KEYS) {
+      const old = localStorage.getItem(k);
+      if (old) {
+        const migrated = migrateLegacy(old);
+        if (migrated) return migrated;
+      }
+    }
+    return getDefaultState();
   } catch {
     return getDefaultState();
   }
@@ -174,12 +248,44 @@ export function saveState(state: AppState): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
-    // ignore storage errors
+    // ignore storage quota errors
   }
 }
 
 export function getDailyLog(state: AppState, date: string): DailyLog {
-  return state.days[date] ?? createEmptyDailyLog(date);
+  const existing = state.days[date];
+  if (!existing) return createEmptyDailyLog(date);
+  return { ...existing, foods: Array.isArray(existing.foods) ? existing.foods : [] };
+}
+
+export function calcMacros(foods: FoodLogEntry[]) {
+  return foods.reduce(
+    (acc, f) => ({
+      calories: acc.calories + (Number(f.calories) || 0),
+      protein: acc.protein + (Number(f.protein) || 0),
+      carbs: acc.carbs + (Number(f.carbs) || 0),
+      fat: acc.fat + (Number(f.fat) || 0),
+    }),
+    { calories: 0, protein: 0, carbs: 0, fat: 0 }
+  );
+}
+
+export function getRecentFoods(state: AppState, limit = 12): FoodLogEntry[] {
+  const seen = new Set<string>();
+  const out: FoodLogEntry[] = [];
+  const dates = Object.keys(state.days).sort().reverse();
+  for (const d of dates) {
+    const list = state.days[d]?.foods || [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      const f = list[i];
+      const key = f.name.trim().toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(f);
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
 }
 
 export function getPreviousSetsForExercise(
@@ -246,7 +352,6 @@ export function getStepStreak(state: AppState, today = getLocalDateStr()): numbe
   return streak;
 }
 
-// Returns real logged days starting from startDate (no fake pre-Jan-1 filler bars!)
 export function getJourneyDays(
   state: AppState,
   endDate = getLocalDateStr(),

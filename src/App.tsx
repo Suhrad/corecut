@@ -12,14 +12,15 @@ import {
   Droplets,
   Check,
   Plus,
-  Trash2,
   Trophy,
   Sparkles,
   Moon,
   ChevronDown,
   ArrowUpRight,
+  Sunrise,
+  Sun,
+  Zap,
   Camera,
-  X,
 } from 'lucide-react';
 import {
   DAY_ORDER,
@@ -34,6 +35,7 @@ import {
 import {
   addDays,
   attachDialogLightDismissFallback,
+  calcMacros,
   clearIncomingUrlParams,
   computeExercisePRs,
   createEmptyDailyLog,
@@ -48,33 +50,52 @@ import {
   getLatestWeight,
   getLocalDateStr,
   getPreviousSetsForExercise,
+  getRecentFoods,
   getStepStreak,
   loadState,
   parseIncomingStepsFromUrl,
   playRestDoneTone,
   saveState,
   type AppState,
-  type CustomFoodItem,
   type DailyLog,
+  type FoodLogEntry,
   type SetLog,
   type UserGoals,
 } from './lib/storage';
-import {
-  compressFoodImage,
-  estimateFoodSmart,
-  type EstimatedFood,
-  type MealSlot,
-} from './lib/foodEstimator';
-import { StepRing } from './components/StepRing';
+import type { MealSlot } from './lib/foodEstimator';
+import { TripleRings } from './components/TripleRings';
+import { CalorieArc } from './components/CalorieArc';
 import { WeightChart } from './components/WeightChart';
 import { BarChart } from './components/BarChart';
 import { ExerciseModal } from './components/ExerciseModal';
 import { RestTimer } from './components/RestTimer';
 import { StepsModal } from './components/StepsModal';
-import { AddFoodModal } from './components/AddFoodModal';
+import { SlotAddModal } from './components/SlotAddModal';
+import { EditFoodModal } from './components/EditFoodModal';
 import { SettingsModal } from './components/SettingsModal';
 
 type Tab = 'today' | 'train' | 'diet' | 'analytics';
+
+const SLOT_META: {
+  slot: MealSlot;
+  label: string;
+  short: string;
+  sqClass: string;
+  Icon: typeof Sunrise;
+  templateId: string;
+}[] = [
+  { slot: 'Breakfast', label: 'Breakfast', short: 'B', sqClass: 'sq-amber', Icon: Sunrise, templateId: 'breakfast' },
+  { slot: 'Lunch', label: 'Lunch', short: 'L', sqClass: 'sq-sky', Icon: Sun, templateId: 'lunch' },
+  { slot: 'Snack', label: 'Post-Gym / Snack', short: 'S', sqClass: 'sq-emerald', Icon: Zap, templateId: 'post-gym' },
+  { slot: 'Dinner', label: 'Dinner', short: 'D', sqClass: 'sq-violet', Icon: Moon, templateId: 'dinner' },
+];
+
+const TAB_TITLES: Record<Tab, string> = {
+  today: 'Today',
+  train: 'Train',
+  diet: 'Diet',
+  analytics: 'Analytics',
+};
 
 function buildInitialSets(ex: ExerciseDef, prev: SetLog[] | null): SetLog[] {
   return Array.from({ length: ex.sets }, (_, i) => {
@@ -87,27 +108,6 @@ function buildInitialSets(ex: ExerciseDef, prev: SetLog[] | null): SetLog[] {
   });
 }
 
-function calcDayNutrition(log: DailyLog) {
-  const mCal = MEAL_TEMPLATES.filter((m) => log.checkedMeals.includes(m.id)).reduce(
-    (s, m) => s + m.calories,
-    0
-  );
-  const mPro = MEAL_TEMPLATES.filter((m) => log.checkedMeals.includes(m.id)).reduce(
-    (s, m) => s + m.protein,
-    0
-  );
-  const cCal = log.customFoods.reduce((s, f) => s + f.calories, 0);
-  const cPro = log.customFoods.reduce((s, f) => s + f.protein, 0);
-  return { calories: mCal + cCal, protein: mPro + cPro };
-}
-
-const TAB_TITLES: Record<Tab, string> = {
-  today: 'Today',
-  train: 'Train',
-  diet: 'Diet',
-  analytics: 'Analytics',
-};
-
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadState());
   const [tab, setTab] = useState<Tab>('today');
@@ -117,19 +117,17 @@ export default function App() {
 
   // Modals
   const [stepsModalOpen, setStepsModalOpen] = useState(false);
-  const [foodModalOpen, setFoodModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activeExercise, setActiveExercise] = useState<ExerciseDef | null>(null);
+  const [slotSheet, setSlotSheet] = useState<{
+    open: boolean;
+    slot: MealSlot;
+    tab: 'ai' | 'recent' | 'plan' | 'manual';
+  }>({ open: false, slot: 'Breakfast', tab: 'ai' });
+  const [editingFood, setEditingFood] = useState<FoodLogEntry | null>(null);
+
   const resetDialogRef = useRef<HTMLDialogElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Inline AI Food Estimator (Diet tab) — text + dish photo upload
-  const [aiQuery, setAiQuery] = useState('');
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiPreview, setAiPreview] = useState<EstimatedFood | null>(null);
-  const [aiError, setAiError] = useState<string | null>(null);
-  const [aiPhoto, setAiPhoto] = useState<{ base64: string; mimeType: string; dataUrl: string } | null>(null);
-  const foodPhotoRef = useRef<HTMLInputElement>(null);
 
   // Analytics inputs
   const [weightInput, setWeightInput] = useState('');
@@ -144,7 +142,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), 2600);
+    const t = window.setTimeout(() => setToast(null), 2500);
     return () => window.clearTimeout(t);
   }, [toast]);
 
@@ -152,23 +150,17 @@ export default function App() {
     saveState(state);
   }, [state]);
 
-  // Auto-import ?steps=XXXX URL shortcut
+  // Handle ?steps=XXXX URL quick-sync
   useEffect(() => {
     const incoming = parseIncomingStepsFromUrl();
     if (incoming !== null) {
       const today = getLocalDateStr();
-      const timeStr = new Date().toLocaleTimeString('en-IN', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
+      const timeStr = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
       setState((prev) => {
         const cur = getDailyLog(prev, today);
         return {
           ...prev,
-          days: {
-            ...prev.days,
-            [today]: { ...cur, steps: incoming, stepsUpdatedAt: timeStr },
-          },
+          days: { ...prev.days, [today]: { ...cur, steps: incoming, stepsUpdatedAt: timeStr } },
         };
       });
       clearIncomingUrlParams();
@@ -209,17 +201,14 @@ export default function App() {
 
   const shiftDate = (delta: number) => {
     const next = addDays(selectedDate, delta);
-    if (next < state.goals.startDate) return; // Never go before Jan 1 start!
+    if (next < state.goals.startDate) return;
     setSelectedDate(next);
     const [y, m, d] = next.split('-').map(Number);
     setSelectedDayKey(getDayKeyForDate(new Date(y, m - 1, d)));
   };
 
   const handleSaveSteps = (steps: number) => {
-    const timeStr = new Date().toLocaleTimeString('en-IN', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    const timeStr = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
     updateDay(selectedDate, (log) => ({ ...log, steps, stepsUpdatedAt: timeStr }));
     setToast(`Saved ${steps.toLocaleString('en-IN')} steps`);
   };
@@ -229,6 +218,65 @@ export default function App() {
       ...log,
       waterMl: Math.max(0, Math.min(8000, log.waterMl + deltaMl)),
     }));
+  };
+
+  // Food diary CRUD
+  const addFoodEntries = (entries: FoodLogEntry[]) => {
+    if (entries.length === 0) return;
+    updateDay(selectedDate, (log) => ({ ...log, foods: [...log.foods, ...entries] }));
+    setToast(
+      entries.length === 1
+        ? `Added ${entries[0].name}`
+        : `Added ${entries.length} items to ${entries[0].slot}`
+    );
+  };
+
+  const updateFoodEntry = (updated: FoodLogEntry) => {
+    updateDay(selectedDate, (log) => ({
+      ...log,
+      foods: log.foods.map((f) => (f.id === updated.id ? updated : f)),
+    }));
+    setToast('Item updated');
+  };
+
+  const deleteFoodEntry = (id: string) => {
+    updateDay(selectedDate, (log) => ({
+      ...log,
+      foods: log.foods.filter((f) => f.id !== id),
+    }));
+    setToast('Removed item');
+  };
+
+  const quickLogSuggested = (slot: MealSlot, templateId: string) => {
+    const tpl = MEAL_TEMPLATES.find((m) => m.id === templateId);
+    if (!tpl) return;
+    const time = new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+    const entry: FoodLogEntry = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: tpl.name,
+      slot,
+      time,
+      calories: tpl.calories,
+      protein: tpl.protein,
+      carbs: Math.round((tpl.calories * 0.44) / 4),
+      fat: Math.round((tpl.calories * 0.25) / 9),
+      baseCalories: tpl.calories,
+      baseProtein: tpl.protein,
+      baseCarbs: Math.round((tpl.calories * 0.44) / 4),
+      baseFat: Math.round((tpl.calories * 0.25) / 9),
+      qtyMultiplier: 1,
+      source: 'plan',
+    };
+    addFoodEntries([entry]);
+  };
+
+  const toggleDietRule = (id: string) => {
+    updateDay(selectedDate, (log) => {
+      const s = new Set(log.checkedRules);
+      if (s.has(id)) s.delete(id);
+      else s.add(id);
+      return { ...log, checkedRules: Array.from(s) };
+    });
   };
 
   // Workout
@@ -262,103 +310,16 @@ export default function App() {
       list[idx] = { ...list[idx], done: willBeDone };
       return { ...log, workoutSets: { ...log.workoutSets, [ex.id]: list } };
     });
-    if (willBeDone) {
-      setTimer({ secondsLeft: ex.restSec, running: true, label: ex.name });
-    }
+    if (willBeDone) setTimer({ secondsLeft: ex.restSec, running: true, label: ex.name });
   };
 
   const togglePostureMove = (id: string) => {
     updateDay(selectedDate, (log) => {
-      const set = new Set(log.checkedPostureIds);
-      if (set.has(id)) set.delete(id);
-      else set.add(id);
-      const arr = Array.from(set);
+      const s = new Set(log.checkedPostureIds);
+      if (s.has(id)) s.delete(id);
+      else s.add(id);
+      const arr = Array.from(s);
       return { ...log, checkedPostureIds: arr, postureDone: arr.length === POSTURE_MOVES.length };
-    });
-  };
-
-  // Diet
-  const toggleMeal = (mealId: string) => {
-    updateDay(selectedDate, (log) => {
-      const set = new Set(log.checkedMeals);
-      if (set.has(mealId)) set.delete(mealId);
-      else set.add(mealId);
-      return { ...log, checkedMeals: Array.from(set) };
-    });
-  };
-
-  const addCustomFood = (item: CustomFoodItem) => {
-    updateDay(selectedDate, (log) => ({ ...log, customFoods: [...log.customFoods, item] }));
-    setToast(`Logged ${item.name}`);
-  };
-
-  const removeCustomFood = (id: string) => {
-    updateDay(selectedDate, (log) => ({
-      ...log,
-      customFoods: log.customFoods.filter((f) => f.id !== id),
-    }));
-  };
-
-  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const compressed = await compressFoodImage(file);
-      setAiPhoto(compressed);
-      setAiError(null);
-    } catch {
-      setAiError('Could not load that image — try a JPEG or PNG photo.');
-    }
-    e.target.value = '';
-  };
-
-  const handleInlineEstimate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!aiQuery.trim() && !aiPhoto) return;
-    setAiLoading(true);
-    setAiError(null);
-    const { result, needsKeyForPhoto } = await estimateFoodSmart(aiQuery.trim(), aiPhoto);
-    setAiLoading(false);
-    if (needsKeyForPhoto) {
-      setAiError(
-        'Photo attached! Add a free Gemini key in Settings (top-right gear) for auto dish photo vision — or type a quick hint like "half rotla, odo".'
-      );
-      return;
-    }
-    if (!result) {
-      setAiError('Try naming the food, e.g. "1 bowl salad, 1/2 of 1/4th of rotla, odo".');
-      return;
-    }
-    setAiPreview(result);
-  };
-
-  const confirmAiPreview = () => {
-    if (!aiPreview) return;
-    addCustomFood({
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name: aiPreview.name,
-      serving: aiPreview.serving,
-      calories: Math.max(0, Math.round(aiPreview.calories)),
-      protein: Math.max(0, Math.round(aiPreview.protein)),
-      carbs: Math.round(aiPreview.carbs),
-      fat: Math.round(aiPreview.fat),
-      slot: aiPreview.slot,
-      time: aiPreview.time,
-      photoThumb: aiPhoto?.dataUrl,
-      items: aiPreview.items,
-      source: aiPreview.source,
-    });
-    setAiQuery('');
-    setAiPhoto(null);
-    setAiPreview(null);
-  };
-
-  const toggleDietRule = (ruleId: string) => {
-    updateDay(selectedDate, (log) => {
-      const set = new Set(log.checkedRules);
-      if (set.has(ruleId)) set.delete(ruleId);
-      else set.add(ruleId);
-      return { ...log, checkedRules: Array.from(set) };
     });
   };
 
@@ -369,9 +330,10 @@ export default function App() {
     if (kg < 40 || kg > 200) return;
     setState((prev) => ({
       ...prev,
-      weightHistory: [...prev.weightHistory.filter((w) => w.date !== selectedDate), { date: selectedDate, kg }].sort(
-        (a, b) => a.date.localeCompare(b.date)
-      ),
+      weightHistory: [
+        ...prev.weightHistory.filter((w) => w.date !== selectedDate),
+        { date: selectedDate, kg },
+      ].sort((a, b) => a.date.localeCompare(b.date)),
     }));
     setWeightInput('');
     setToast(`Saved ${kg} kg`);
@@ -383,9 +345,10 @@ export default function App() {
     if (cm < 50 || cm > 180) return;
     setState((prev) => ({
       ...prev,
-      waistHistory: [...prev.waistHistory.filter((w) => w.date !== selectedDate), { date: selectedDate, cm }].sort(
-        (a, b) => a.date.localeCompare(b.date)
-      ),
+      waistHistory: [
+        ...prev.waistHistory.filter((w) => w.date !== selectedDate),
+        { date: selectedDate, cm },
+      ].sort((a, b) => a.date.localeCompare(b.date)),
     }));
     setWaistInput('');
     setToast(`Saved ${cm} cm waist`);
@@ -396,10 +359,10 @@ export default function App() {
   };
 
   // Computed metrics
-  const { calories: totalCalories, protein: totalProtein } = useMemo(
-    () => calcDayNutrition(currentLog),
-    [currentLog]
-  );
+  const macros = useMemo(() => calcMacros(currentLog.foods), [currentLog.foods]);
+  const recentFoods = useMemo(() => getRecentFoods(state, 12), [state]);
+  const stepsPct = Math.round((currentLog.steps / Math.max(state.goals.stepsGoal, 1)) * 100);
+  const proteinPct = Math.round((macros.protein / Math.max(state.goals.proteinGoal, 1)) * 100);
 
   const workoutCompletion = useMemo(() => {
     const totalSets = currentPlan.exercises.reduce((s, e) => s + e.sets, 0);
@@ -426,10 +389,10 @@ export default function App() {
     const days = journeyDays;
     const avgSteps = Math.round(days.reduce((s, d) => s + d.log.steps, 0) / Math.max(days.length, 1));
     const avgPro = Math.round(
-      days.reduce((s, d) => s + calcDayNutrition(d.log).protein, 0) / Math.max(days.length, 1)
+      days.reduce((s, d) => s + calcMacros(d.log.foods).protein, 0) / Math.max(days.length, 1)
     );
     const avgCal = Math.round(
-      days.reduce((s, d) => s + calcDayNutrition(d.log).calories, 0) / Math.max(days.length, 1)
+      days.reduce((s, d) => s + calcMacros(d.log.foods).calories, 0) / Math.max(days.length, 1)
     );
     const workoutsHit = days.filter(
       (d) =>
@@ -437,7 +400,9 @@ export default function App() {
         Boolean(d.log.cardio?.done)
     ).length;
     const stepDaysHit = days.filter((d) => d.log.steps >= state.goals.stepsGoal).length;
-    const proDaysHit = days.filter((d) => calcDayNutrition(d.log).protein >= state.goals.proteinGoal * 0.85).length;
+    const proDaysHit = days.filter(
+      (d) => calcMacros(d.log.foods).protein >= state.goals.proteinGoal * 0.85
+    ).length;
     const waterDaysHit = days.filter((d) => d.log.waterMl >= state.goals.waterMlGoal * 0.8).length;
     return { avgSteps, avgPro, avgCal, workoutsHit, stepDaysHit, proDaysHit, waterDaysHit, count: days.length };
   }, [journeyDays, state.goals]);
@@ -449,6 +414,17 @@ export default function App() {
     }
     return m;
   }, []);
+
+  const leadImage =
+    currentPlan.exercises[0]?.image || currentPlan.cardio?.image || '/images/posture-flow.jpg';
+
+  const defaultSlotForNow = (): MealSlot => {
+    const h = new Date().getHours();
+    if (h < 11) return 'Breakfast';
+    if (h < 16) return 'Lunch';
+    if (h < 19) return 'Snack';
+    return 'Dinner';
+  };
 
   // Backup / Reset
   const handleExport = () => {
@@ -500,7 +476,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Clean iOS-style Top Bar */}
+      {/* Header */}
       <header className="top-bar">
         <div>
           <div className="page-eyebrow tabular">
@@ -510,7 +486,7 @@ export default function App() {
         </div>
         <div className="top-actions">
           {stepStreak > 0 && (
-            <span className="chip chip-emerald tabular" title="Step streak">
+            <span className="chip chip-emerald tabular">
               <Flame size={12} /> {stepStreak}d
             </span>
           )}
@@ -525,7 +501,7 @@ export default function App() {
         </div>
       </header>
 
-      {/* Date Switcher (locked to Jan 1 onwards — no dead past data!) */}
+      {/* Date Switcher */}
       <div className="date-bar">
         <button
           type="button"
@@ -556,154 +532,189 @@ export default function App() {
         </button>
       </div>
 
-      {/* TAB 1: TODAY */}
+      {/* TAB 1: TODAY (Apple Fitness+ style rich visual summary!) */}
       {tab === 'today' && (
         <main className="stack">
-          {/* Steps Ring Card */}
-          <section className="card">
-            <div className="card-head" style={{ marginBottom: '0.6rem' }}>
-              <div>
-                <h2 className="card-title">Steps</h2>
-                <p className="card-sub tabular">
-                  Goal {state.goals.stepsGoal.toLocaleString('en-IN')}
-                  {currentLog.stepsUpdatedAt ? ` · Updated ${currentLog.stepsUpdatedAt}` : ''}
-                </p>
-              </div>
-              <Watch size={17} color="#71717a" aria-hidden="true" />
-            </div>
-
-            <div className="ring-layout">
-              <StepRing steps={currentLog.steps} goal={state.goals.stepsGoal} />
-              <div>
-                <p className="kpi-line tabular">
-                  {currentLog.steps >= state.goals.stepsGoal ? (
-                    <span style={{ color: 'var(--accent)', fontWeight: 600 }}>
-                      Target reached (+{(currentLog.steps - state.goals.stepsGoal).toLocaleString('en-IN')})
+          {/* Triple Rings Activity Hero */}
+          <section className="card card-hero" aria-label="Daily activity rings">
+            <div className="rings-hero">
+              <TripleRings
+                stepsPct={stepsPct}
+                proteinPct={proteinPct}
+                workoutPct={currentPlan.type === 'rest' ? 100 : workoutCompletion.pct}
+              />
+              <div className="ring-legend">
+                <div className="legend-item">
+                  <span className="legend-label">
+                    <span className="legend-dot" style={{ background: '#34d399' }} />
+                    Steps
+                  </span>
+                  <span className="legend-val tabular" style={{ color: 'var(--accent)' }}>
+                    {currentLog.steps.toLocaleString('en-IN')}
+                    <span style={{ fontSize: '0.7rem', color: 'var(--text-soft)', fontWeight: 500 }}>
+                      {' '}
+                      / {(state.goals.stepsGoal / 1000).toFixed(0)}k
                     </span>
-                  ) : (
-                    <>
-                      <strong>{(state.goals.stepsGoal - currentLog.steps).toLocaleString('en-IN')}</strong>{' '}
-                      steps left today
-                    </>
-                  )}
-                </p>
-                <div className="step-btn-grid">
-                  <button type="button" className="btn btn-white btn-sm" onClick={() => setStepsModalOpen(true)}>
-                    Log Watch Steps
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-soft btn-sm tabular"
-                    onClick={() => handleSaveSteps(currentLog.steps + 500)}
-                  >
-                    +500
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-soft btn-sm tabular"
-                    onClick={() => handleSaveSteps(currentLog.steps + 1000)}
-                  >
-                    +1,000
-                  </button>
+                  </span>
+                </div>
+                <div className="legend-item">
+                  <span className="legend-label">
+                    <span className="legend-dot" style={{ background: '#38bdf8' }} />
+                    Protein
+                  </span>
+                  <span className="legend-val tabular" style={{ color: 'var(--sky)' }}>
+                    {macros.protein}g
+                    <span style={{ fontSize: '0.7rem', color: 'var(--text-soft)', fontWeight: 500 }}>
+                      {' '}
+                      / {state.goals.proteinGoal}g
+                    </span>
+                  </span>
+                </div>
+                <div className="legend-item">
+                  <span className="legend-label">
+                    <span className="legend-dot" style={{ background: '#fb923c' }} />
+                    {currentPlan.type === 'rest' ? 'Rest Day' : 'Workout'}
+                  </span>
+                  <span className="legend-val tabular" style={{ color: 'var(--amber)' }}>
+                    {currentPlan.type === 'rest' ? 'Active' : `${workoutCompletion.pct}%`}
+                  </span>
                 </div>
               </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: '0.45rem', marginTop: '0.95rem' }}>
+              <button
+                type="button"
+                className="btn btn-white btn-sm"
+                style={{ flex: 1 }}
+                onClick={() => setStepsModalOpen(true)}
+              >
+                <Watch size={14} /> Log Watch Steps
+              </button>
+              <button
+                type="button"
+                className="btn btn-soft btn-sm tabular"
+                onClick={() => handleSaveSteps(currentLog.steps + 500)}
+              >
+                +500
+              </button>
+              <button
+                type="button"
+                className="btn btn-soft btn-sm tabular"
+                onClick={() => handleSaveSteps(currentLog.steps + 1000)}
+              >
+                +1k
+              </button>
             </div>
           </section>
 
-          {/* Session Card */}
+          {/* Visual Meals Snapshot Strip (4 slots, empty until logged!) */}
           <section className="card">
-            <div className="card-head">
+            <div className="card-head" style={{ marginBottom: '0.65rem' }}>
               <div>
-                <div className="micro-label" style={{ marginBottom: 4 }}>
+                <h2 className="card-title">Today’s Food</h2>
+                <p className="card-sub tabular">
+                  {macros.calories.toLocaleString('en-IN')} / {state.goals.caloriesGoal} kcal ·{' '}
+                  {Math.max(0, state.goals.caloriesGoal - macros.calories)} left
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-soft btn-sm"
+                onClick={() => setSlotSheet({ open: true, slot: defaultSlotForNow(), tab: 'ai' })}
+              >
+                <Camera size={13} /> Log
+              </button>
+            </div>
+            <div className="grid-4">
+              {SLOT_META.map(({ slot, short, sqClass, Icon }) => {
+                const items = currentLog.foods.filter((f) => f.slot === slot);
+                const c = items.reduce((s, x) => s + x.calories, 0);
+                return (
+                  <button
+                    key={slot}
+                    type="button"
+                    className={`meal-snap-card ${items.length > 0 ? 'filled' : ''}`}
+                    onClick={() => setSlotSheet({ open: true, slot, tab: 'ai' })}
+                  >
+                    <div className={`squircle ${sqClass}`} style={{ inlineSize: 28, blockSize: 28, borderRadius: 8 }}>
+                      <Icon size={14} />
+                    </div>
+                    <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+                      {short}
+                    </div>
+                    <div className="tabular" style={{ fontSize: '0.72rem', fontWeight: 700, color: items.length ? 'var(--text)' : 'var(--text-soft)' }}>
+                      {items.length > 0 ? `${c}` : '+'}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Visual Workout Feature Card */}
+          <section className="card">
+            <div className="workout-feature">
+              <img src={leadImage} alt={currentPlan.title} />
+              <div style={{ minInlineSize: 0 }}>
+                <div className="micro-label" style={{ color: 'var(--amber)', marginBottom: 3 }}>
                   {currentPlan.dayName} · {currentPlan.duration}
                 </div>
-                <h2 className="card-title">{currentPlan.title}</h2>
+                <h2 className="card-title" style={{ fontSize: '1.02rem' }}>
+                  {currentPlan.title}
+                </h2>
                 <p className="card-sub">{currentPlan.subtitle}</p>
               </div>
-              {currentPlan.type !== 'rest' && (
-                <span className="chip chip-emerald tabular">{workoutCompletion.pct}%</span>
-              )}
             </div>
             {currentPlan.type !== 'rest' && (
-              <div className="track" style={{ marginBottom: '0.85rem' }}>
-                <div className="track-fill" style={{ width: `${workoutCompletion.pct}%` }} />
+              <div className="track" style={{ marginBottom: '0.8rem' }}>
+                <div className="track-fill amber" style={{ width: `${workoutCompletion.pct}%` }} />
               </div>
             )}
             <button type="button" className="btn btn-white btn-full" onClick={() => setTab('train')}>
               {currentPlan.type === 'rest'
-                ? 'View Rest Day Notes'
+                ? 'View Rest Day'
                 : workoutCompletion.done > 0
                   ? `Resume Workout (${workoutCompletion.done}/${workoutCompletion.total})`
-                  : 'Open Workout'}
+                  : 'Start Workout'}
               <ArrowUpRight size={15} />
             </button>
           </section>
 
-          {/* Protein & Calories */}
-          <section className="grid-2">
-            <button type="button" className="metric-tile" onClick={() => setTab('diet')}>
-              <div className="metric-top">
-                <span>Protein</span>
-                <Utensils size={14} color="#38bdf8" />
-              </div>
-              <div className="metric-num tabular" style={{ color: 'var(--sky)' }}>
-                {totalProtein}
-                <span className="metric-unit">g</span>
-              </div>
-              <div className="track">
-                <div
-                  className="track-fill sky"
-                  style={{ width: `${Math.min(100, (totalProtein / state.goals.proteinGoal) * 100)}%` }}
-                />
-              </div>
-              <div className="metric-foot tabular">Target {state.goals.proteinGoal}g</div>
-            </button>
-
-            <button type="button" className="metric-tile" onClick={() => setTab('diet')}>
-              <div className="metric-top">
-                <span>Calories</span>
-                <Flame size={14} color="#fb923c" />
-              </div>
-              <div className="metric-num tabular">
-                {totalCalories.toLocaleString('en-IN')}
-              </div>
-              <div className="track">
-                <div
-                  className={`track-fill ${totalCalories > state.goals.caloriesGoal ? 'rose' : 'amber'}`}
-                  style={{ width: `${Math.min(100, (totalCalories / state.goals.caloriesGoal) * 100)}%` }}
-                />
-              </div>
-              <div className="metric-foot tabular">
-                {Math.max(0, state.goals.caloriesGoal - totalCalories)} left of {state.goals.caloriesGoal}
-              </div>
-            </button>
-          </section>
-
-          {/* Water & Sleep */}
+          {/* Visual Segmented Hydration + Sleep */}
           <section className="card">
-            <div className="card-head" style={{ marginBottom: '0.55rem' }}>
-              <div>
-                <h2 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Droplets size={15} color="#38bdf8" /> Water
-                </h2>
-                <p className="card-sub tabular">
-                  {(currentLog.waterMl / 1000).toFixed(2)} / {(state.goals.waterMlGoal / 1000).toFixed(1)} L
-                </p>
+            <div className="card-head" style={{ marginBottom: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <div className="squircle sq-sky">
+                  <Droplets size={17} />
+                </div>
+                <div>
+                  <h2 className="card-title">Hydration</h2>
+                  <p className="card-sub tabular">
+                    {(currentLog.waterMl / 1000).toFixed(2)} / {(state.goals.waterMlGoal / 1000).toFixed(1)} L
+                  </p>
+                </div>
               </div>
-              <div style={{ display: 'flex', gap: '0.4rem' }}>
+              <div style={{ display: 'flex', gap: '0.35rem' }}>
                 <button type="button" className="btn btn-soft btn-sm tabular" onClick={() => adjustWater(250)}>
-                  +250ml
+                  +250
                 </button>
                 <button type="button" className="btn btn-soft btn-sm tabular" onClick={() => adjustWater(500)}>
-                  +500ml
+                  +500
                 </button>
               </div>
             </div>
-            <div className="track">
-              <div
-                className="track-fill sky"
-                style={{ width: `${Math.min(100, (currentLog.waterMl / state.goals.waterMlGoal) * 100)}%` }}
-              />
+            <div className="water-segments" aria-hidden="true">
+              {Array.from({ length: 7 }, (_, i) => {
+                const segStart = i * (state.goals.waterMlGoal / 7);
+                const segSize = state.goals.waterMlGoal / 7;
+                const fill = Math.max(0, Math.min(100, ((currentLog.waterMl - segStart) / segSize) * 100));
+                return (
+                  <div key={i} className="water-seg">
+                    <div className="water-seg-fill" style={{ width: `${fill}%` }} />
+                  </div>
+                );
+              })}
             </div>
 
             <div
@@ -717,16 +728,19 @@ export default function App() {
                 gap: '0.5rem',
               }}
             >
-              <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.84rem', fontWeight: 600 }}>
-                <Moon size={15} color="#71717a" /> Sleep
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                <div className="squircle sq-violet" style={{ inlineSize: 30, blockSize: 30 }}>
+                  <Moon size={15} />
+                </div>
+                <span style={{ fontSize: '0.86rem', fontWeight: 600 }}>Sleep</span>
+              </div>
               <div style={{ display: 'flex', gap: '0.32rem' }}>
                 {[6, 7, 7.5, 8].map((h) => (
                   <button
                     key={h}
                     type="button"
                     className={`btn btn-sm tabular ${currentLog.sleepHours === h ? 'btn-white' : 'btn-soft'}`}
-                    style={{ paddingInline: '0.58rem' }}
+                    style={{ paddingInline: '0.56rem' }}
                     onClick={() => updateDay(selectedDate, (log) => ({ ...log, sleepHours: h }))}
                   >
                     {h}h
@@ -736,31 +750,33 @@ export default function App() {
             </div>
           </section>
 
-          {/* Daily Posture Flow */}
-          <section className="card">
-            <div className="card-head" style={{ marginBottom: '0.35rem' }}>
-              <div>
-                <h2 className="card-title">Posture Reset</h2>
-                <p className="card-sub">
-                  8 min daily · {currentLog.checkedPostureIds.length}/{POSTURE_MOVES.length} done
-                </p>
-              </div>
-              {currentLog.postureDone && <span className="chip chip-emerald">Done</span>}
+          {/* Compact Collapsible Posture Reset */}
+          <details className="clean-acc">
+            <summary>
+              <span>
+                8-Min Posture Reset ·{' '}
+                <span className="tabular" style={{ color: currentLog.postureDone ? 'var(--accent)' : 'var(--text-soft)' }}>
+                  {currentLog.checkedPostureIds.length}/{POSTURE_MOVES.length}
+                </span>
+              </span>
+              <ChevronDown size={16} color="#6f7787" />
+            </summary>
+            <div style={{ padding: '0 0.95rem 0.6rem', borderTop: '1px solid var(--border)' }}>
+              {POSTURE_MOVES.map((m) => (
+                <label key={m.id} className="check-label">
+                  <input
+                    type="checkbox"
+                    checked={currentLog.checkedPostureIds.includes(m.id)}
+                    onChange={() => togglePostureMove(m.id)}
+                  />
+                  <div>
+                    <div style={{ fontSize: '0.84rem', fontWeight: 600 }}>{m.name}</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-soft)' }}>{m.prescription}</div>
+                  </div>
+                </label>
+              ))}
             </div>
-            {POSTURE_MOVES.map((m) => (
-              <label key={m.id} className="check-label">
-                <input
-                  type="checkbox"
-                  checked={currentLog.checkedPostureIds.includes(m.id)}
-                  onChange={() => togglePostureMove(m.id)}
-                />
-                <div style={{ minInlineSize: 0 }}>
-                  <div style={{ fontSize: '0.84rem', fontWeight: 600 }}>{m.name}</div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-soft)' }}>{m.prescription}</div>
-                </div>
-              </label>
-            ))}
-          </section>
+          </details>
         </main>
       )}
 
@@ -776,7 +792,9 @@ export default function App() {
                 0
               );
               const totalSets = p.exercises.reduce((a, ex) => a + ex.sets, 0);
-              const done = (totalSets > 0 && doneSets >= totalSets) || Boolean(p.cardio && currentLog.cardio?.done);
+              const done =
+                (totalSets > 0 && doneSets >= totalSets) ||
+                Boolean(p.cardio && currentLog.cardio?.done);
               return (
                 <button
                   key={dk}
@@ -808,31 +826,8 @@ export default function App() {
                 </span>
               )}
             </div>
-            {currentPlan.warmup && (
-              <details style={{ marginTop: '0.65rem', borderTop: '1px solid var(--border)', paddingTop: '0.55rem' }}>
-                <summary
-                  style={{
-                    cursor: 'pointer',
-                    fontSize: '0.78rem',
-                    fontWeight: 600,
-                    color: 'var(--text-muted)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    listStyle: 'none',
-                  }}
-                >
-                  <span>Warm-up note</span>
-                  <ChevronDown size={14} />
-                </summary>
-                <p style={{ fontSize: '0.76rem', color: 'var(--text-soft)', marginTop: 6, lineHeight: 1.45 }}>
-                  {currentPlan.warmup.join(' ')}
-                </p>
-              </details>
-            )}
           </section>
 
-          {/* Fixed 6:30–6:50 Walk Card (Mon–Sat only) */}
           {currentPlan.cardio && (
             <section className={`ex-card ${currentLog.cardio?.done ? 'complete' : ''}`}>
               <div className="ex-top">
@@ -955,7 +950,6 @@ export default function App() {
             </section>
           )}
 
-          {/* Exercise List */}
           {currentPlan.exercises.map((ex) => {
             const sets = getSets(ex);
             const prevSets = getPreviousSetsForExercise(state, ex.id, selectedDate);
@@ -1022,7 +1016,6 @@ export default function App() {
                         inputMode="decimal"
                         step="0.5"
                         min={0}
-                        aria-label={`${ex.name} set ${idx + 1} kg`}
                         value={s.weight}
                         onChange={(e) => updateSetField(ex, idx, 'weight', Number(e.target.value))}
                       />
@@ -1031,7 +1024,6 @@ export default function App() {
                         type="number"
                         inputMode="numeric"
                         min={0}
-                        aria-label={`${ex.name} set ${idx + 1} reps`}
                         value={s.reps}
                         onChange={(e) => updateSetField(ex, idx, 'reps', Number(e.target.value))}
                       />
@@ -1056,330 +1048,191 @@ export default function App() {
                 Morning Walk Only
               </h2>
               <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                No gym, no dead hangs, no dips, no extra exercises. Hit your easy morning walk (7,000+ steps), drink 3.5 L water, prep paneer/soya for the week, and sleep 7–8+ hours.
+                No gym, no dead hangs, no dips, no exercises. Enjoy your easy morning walk (7,000+ steps), drink 3.5 L water, prep paneer/soya, and sleep 7–8+ hours.
               </p>
             </section>
           )}
         </main>
       )}
 
-      {/* TAB 3: DIET (WITH AI FOOD ESTIMATOR) */}
+      {/* TAB 3: DIET (MacroFactor + Cal AI + HealthifyMe Empty Diary!) */}
       {tab === 'diet' && (
         <main className="stack">
-          {/* Macro Summary */}
-          <section className="card">
-            <div className="grid-2">
+          {/* Calorie Arc & P/C/F Bars Hero */}
+          <section className="card card-hero">
+            <CalorieArc eaten={macros.calories} goal={state.goals.caloriesGoal} />
+            <div style={{ textAlign: 'center', fontSize: '0.72rem', color: 'var(--text-soft)', marginBottom: '0.85rem' }} className="tabular">
+              {macros.calories.toLocaleString('en-IN')} eaten · {state.goals.caloriesGoal.toLocaleString('en-IN')} target
+            </div>
+            <div className="grid-3">
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', marginBottom: 6 }}>
-                  <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Calories</span>
-                  <strong className="tabular">
-                    {totalCalories} / {state.goals.caloriesGoal}
-                  </strong>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', marginBottom: 4 }}>
+                  <span style={{ color: 'var(--sky)', fontWeight: 700 }}>Protein</span>
+                  <span className="tabular" style={{ color: 'var(--text-muted)' }}>
+                    {macros.protein}/{state.goals.proteinGoal}g
+                  </span>
+                </div>
+                <div className="track">
+                  <div className="track-fill sky" style={{ width: `${Math.min(100, proteinPct)}%` }} />
+                </div>
+              </div>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', marginBottom: 4 }}>
+                  <span style={{ color: 'var(--amber)', fontWeight: 700 }}>Carbs</span>
+                  <span className="tabular" style={{ color: 'var(--text-muted)' }}>
+                    {macros.carbs}/{state.goals.carbsGoal}g
+                  </span>
                 </div>
                 <div className="track">
                   <div
-                    className={`track-fill ${totalCalories > state.goals.caloriesGoal ? 'rose' : 'amber'}`}
-                    style={{ width: `${Math.min(100, (totalCalories / state.goals.caloriesGoal) * 100)}%` }}
+                    className="track-fill amber"
+                    style={{ width: `${Math.min(100, (macros.carbs / Math.max(state.goals.carbsGoal, 1)) * 100)}%` }}
                   />
                 </div>
               </div>
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', marginBottom: 6 }}>
-                  <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Protein</span>
-                  <strong className="tabular" style={{ color: 'var(--sky)' }}>
-                    {totalProtein}g / {state.goals.proteinGoal}g
-                  </strong>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', marginBottom: 4 }}>
+                  <span style={{ color: 'var(--violet)', fontWeight: 700 }}>Fat</span>
+                  <span className="tabular" style={{ color: 'var(--text-muted)' }}>
+                    {macros.fat}/{state.goals.fatGoal}g
+                  </span>
                 </div>
                 <div className="track">
                   <div
-                    className="track-fill sky"
-                    style={{ width: `${Math.min(100, (totalProtein / state.goals.proteinGoal) * 100)}%` }}
+                    className="track-fill violet"
+                    style={{ width: `${Math.min(100, (macros.fat / Math.max(state.goals.fatGoal, 1)) * 100)}%` }}
                   />
                 </div>
               </div>
             </div>
           </section>
 
-          {/* Inline AI Food Estimator (Natural text + Dish Photo) */}
-          <section className="ai-bar" aria-label="AI custom food logger">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span className="micro-label" style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--text)' }}>
-                <Sparkles size={13} color="#34d399" /> AI Meal Logger
-              </span>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                style={{ paddingBlock: 2, minBlockSize: 28, fontSize: '0.74rem' }}
-                onClick={() => setFoodModalOpen(true)}
-              >
-                Presets
-              </button>
+          {/* Sleek Unified Quick AI / Photo Bar */}
+          <button
+            type="button"
+            className="ai-quick-bar"
+            onClick={() => setSlotSheet({ open: true, slot: defaultSlotForNow(), tab: 'ai' })}
+          >
+            <div className="squircle sq-emerald" style={{ inlineSize: 36, blockSize: 36 }}>
+              <Sparkles size={17} />
             </div>
-            <form onSubmit={handleInlineEstimate} className="stack-sm">
-              <textarea
-                className="text-input"
-                rows={2}
-                placeholder='e.g. "Today afternoon at 1:30 I ate 1 bowl salad, 1/2 of 1/4th rotla, odo"'
-                value={aiQuery}
-                onChange={(e) => {
-                  setAiQuery(e.target.value);
-                  if (aiError) setAiError(null);
-                }}
-              />
-              {aiPhoto && (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.6rem',
-                    background: 'var(--surface-2)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 12,
-                    padding: '0.4rem',
-                  }}
-                >
-                  <img
-                    src={aiPhoto.dataUrl}
-                    alt="Uploaded meal"
-                    style={{ width: 56, height: 42, objectFit: 'cover', borderRadius: 8 }}
-                  />
-                  <span style={{ flex: 1, fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    Dish photo attached
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    aria-label="Remove photo"
-                    onClick={() => setAiPhoto(null)}
-                  >
-                    <X size={15} />
-                  </button>
-                </div>
-              )}
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <input
-                  ref={foodPhotoRef}
-                  type="file"
-                  accept="image/*"
-                  style={{ display: 'none' }}
-                  onChange={handlePhotoSelect}
-                />
-                <button
-                  type="button"
-                  className="btn btn-soft btn-sm"
-                  aria-label="Upload dish photo"
-                  onClick={() => foodPhotoRef.current?.click()}
-                >
-                  <Camera size={15} /> Photo
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-white btn-sm"
-                  style={{ flex: 1 }}
-                  disabled={aiLoading || (!aiQuery.trim() && !aiPhoto)}
-                >
-                  {aiLoading ? <span className="spinner" /> : <Sparkles size={14} />}
-                  {aiLoading ? 'Analyzing...' : 'Auto-Detect & Estimate'}
-                </button>
+            <div style={{ flex: 1, minInlineSize: 0 }}>
+              <div style={{ fontSize: '0.88rem', fontWeight: 600 }}>Describe or snap your meal</div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-soft)' }}>
+                Auto-picks slot, time &amp; editable Gujarati items
               </div>
-            </form>
-            {aiError && <div style={{ fontSize: '0.75rem', color: 'var(--amber)', lineHeight: 1.4 }}>{aiError}</div>}
-            {aiPreview && (
-              <div
-                style={{
-                  background: 'var(--surface-2)',
-                  border: '1px solid rgba(52,211,153,0.32)',
-                  borderRadius: 14,
-                  padding: '0.85rem',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '0.6rem',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <span className="chip chip-emerald">
-                    {aiPreview.source === 'ai' ? 'AI Vision' : 'Smart Estimate'}
-                  </span>
-                  <span className="chip chip-sky tabular">
-                    {aiPreview.slot} · {aiPreview.time}
-                  </span>
-                </div>
+            </div>
+            <Camera size={18} color="#a1a8b8" />
+          </button>
 
-                {/* Editable Slot Picker */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.3rem' }}>
-                  {(['Breakfast', 'Lunch', 'Snack', 'Dinner'] as MealSlot[]).map((sl) => (
-                    <button
-                      key={sl}
-                      type="button"
-                      className={`btn btn-sm ${aiPreview.slot === sl ? 'btn-white' : 'btn-soft'}`}
-                      style={{ fontSize: '0.7rem', paddingInline: 4, minBlockSize: 32 }}
-                      onClick={() => setAiPreview({ ...aiPreview, slot: sl })}
-                    >
-                      {sl}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Item-by-item breakdown */}
-                {aiPreview.items.length > 0 && (
-                  <div style={{ borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)', paddingBlock: '0.45rem' }}>
-                    {aiPreview.items.map((it, i) => (
-                      <div
-                        key={i}
-                        style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', paddingBlock: 2 }}
-                        className="tabular"
-                      >
-                        <span style={{ color: 'var(--text)' }}>{it.label}</span>
-                        <span style={{ color: 'var(--text-muted)' }}>
-                          {it.calories} kcal · {it.protein}g P
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div className="grid-2">
-                  <div className="field">
-                    <label>Total kcal</label>
-                    <input
-                      className="text-input tabular"
-                      type="number"
-                      inputMode="numeric"
-                      value={aiPreview.calories}
-                      onChange={(e) => setAiPreview({ ...aiPreview, calories: Number(e.target.value) || 0 })}
-                    />
-                  </div>
-                  <div className="field">
-                    <label>Protein (g)</label>
-                    <input
-                      className="text-input tabular"
-                      type="number"
-                      inputMode="numeric"
-                      value={aiPreview.protein}
-                      onChange={(e) => setAiPreview({ ...aiPreview, protein: Number(e.target.value) || 0 })}
-                    />
-                  </div>
-                </div>
-                <div style={{ fontSize: '0.71rem', color: 'var(--text-soft)', lineHeight: 1.4 }}>
-                  Carbs ~{aiPreview.carbs}g · Fat ~{aiPreview.fat}g. {aiPreview.note}
-                </div>
-                <div className="grid-2">
-                  <button type="button" className="btn btn-soft btn-sm" onClick={() => setAiPreview(null)}>
-                    Cancel
-                  </button>
-                  <button type="button" className="btn btn-white btn-sm" onClick={confirmAiPreview}>
-                    <Plus size={14} /> Log to {aiPreview.slot}
-                  </button>
-                </div>
-              </div>
-            )}
-          </section>
-
-          {/* Logged Custom Meals (grouped by slot & time!) */}
-          {currentLog.customFoods.length > 0 && (
-            <section className="card">
-              <div className="micro-label" style={{ marginBottom: '0.55rem' }}>
-                Logged Meals Today
-              </div>
-              {currentLog.customFoods.map((f) => (
-                <div key={f.id} className="list-row" style={{ alignItems: 'flex-start' }}>
-                  <div style={{ display: 'flex', gap: '0.65rem', minInlineSize: 0, flex: 1 }}>
-                    {f.photoThumb && (
-                      <img
-                        src={f.photoThumb}
-                        alt={f.name}
-                        style={{
-                          width: 48,
-                          height: 48,
-                          objectFit: 'cover',
-                          borderRadius: 10,
-                          flexShrink: 0,
-                          border: '1px solid var(--border)',
-                        }}
-                      />
-                    )}
-                    <div style={{ minInlineSize: 0 }}>
-                      {(f.slot || f.time) && (
-                        <div style={{ display: 'flex', gap: 6, marginBottom: 3, alignItems: 'center' }}>
-                          {f.slot && <span className="chip chip-sky" style={{ paddingBlock: 1, fontSize: '0.64rem' }}>{f.slot}</span>}
-                          {f.time && <span style={{ fontSize: '0.68rem', color: 'var(--text-soft)' }} className="tabular">{f.time}</span>}
-                        </div>
-                      )}
-                      <div style={{ fontSize: '0.84rem', fontWeight: 600, lineHeight: 1.3 }}>{f.name}</div>
-                      <div style={{ fontSize: '0.73rem', color: 'var(--text-soft)', marginTop: 2 }} className="tabular">
-                        {f.calories} kcal · <span style={{ color: 'var(--sky)' }}>{f.protein}g P</span>
-                      </div>
+          {/* 4 Clean Empty-by-Default Meal Slots */}
+          {SLOT_META.map(({ slot, label, sqClass, Icon, templateId }) => {
+            const items = currentLog.foods.filter((f) => f.slot === slot);
+            const slotTotals = calcMacros(items);
+            return (
+              <section key={slot} className="slot-card">
+                <div className="slot-head">
+                  <div className="slot-left">
+                    <div className={`squircle ${sqClass}`}>
+                      <Icon size={17} />
+                    </div>
+                    <div>
+                      <h2 className="slot-title">{label}</h2>
+                      <p className="slot-sub tabular">
+                        {items.length === 0
+                          ? 'Nothing logged'
+                          : `${slotTotals.calories} kcal · ${slotTotals.protein}g P`}
+                      </p>
                     </div>
                   </div>
                   <button
                     type="button"
-                    className="btn btn-ghost btn-sm"
-                    aria-label={`Delete ${f.name}`}
-                    onClick={() => removeCustomFood(f.id)}
+                    className="slot-add-btn"
+                    aria-label={`Add food to ${label}`}
+                    onClick={() => setSlotSheet({ open: true, slot, tab: 'ai' })}
                   >
-                    <Trash2 size={15} color="#fb7185" />
+                    <Plus size={18} />
                   </button>
                 </div>
-              ))}
-            </section>
-          )}
 
-          {/* Core Daily Meal Plan */}
-          <div className="micro-label" style={{ marginBottom: '-0.3rem', marginLeft: 2 }}>
-            Daily Gujarati Blueprint
-          </div>
-          {MEAL_TEMPLATES.map((m) => {
-            const checked = currentLog.checkedMeals.includes(m.id);
-            return (
-              <div key={m.id} className={`meal-row ${checked ? 'checked' : ''}`}>
-                <button
-                  type="button"
-                  className={`tick-btn ${checked ? 'checked' : ''}`}
-                  aria-label={`Mark ${m.name} eaten`}
-                  onClick={() => toggleMeal(m.id)}
-                  style={{ flexShrink: 0 }}
-                >
-                  <Check size={17} />
-                </button>
-                <div className="meal-main">
-                  <div className="meal-meta-line">
-                    <span>{m.slot}</span>
-                    <span>{m.time}</span>
+                {items.length === 0 ? (
+                  <div className="slot-empty">
+                    <span>Tap + to log what you ate</span>
+                    <button
+                      type="button"
+                      className="slot-link-btn"
+                      onClick={() => quickLogSuggested(slot, templateId)}
+                    >
+                      Use suggested
+                    </button>
                   </div>
-                  <div className="meal-name">{m.name}</div>
-                  <div className="meal-desc">{m.details}</div>
-                  <div className="meal-macro-row tabular">
-                    <span>{m.calories} kcal</span>
-                    <span style={{ color: 'var(--sky)' }}>{m.protein}g protein</span>
-                  </div>
-                </div>
-              </div>
+                ) : (
+                  items.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="food-item-btn"
+                      onClick={() => setEditingFood(item)}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minInlineSize: 0 }}>
+                        {item.photoThumb && (
+                          <img src={item.photoThumb} alt={item.name} className="food-item-thumb" />
+                        )}
+                        <div style={{ minInlineSize: 0 }}>
+                          <div style={{ fontSize: '0.86rem', fontWeight: 600, lineHeight: 1.25 }}>
+                            {item.name}
+                          </div>
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-soft)', marginTop: 2 }} className="tabular">
+                            {item.time ? `${item.time} · ` : ''}
+                            {(item.qtyMultiplier ?? 1) !== 1 ? `${item.qtyMultiplier}× · ` : ''}
+                            Tap to edit
+                          </div>
+                        </div>
+                      </div>
+                      <div className="tabular" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <div style={{ fontSize: '0.84rem', fontWeight: 700 }}>{item.calories} kcal</div>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--sky)' }}>
+                          {item.protein}g P
+                        </div>
+                      </div>
+                    </button>
+                  ))
+                )}
+              </section>
             );
           })}
 
-          <section className="card">
-            <div className="micro-label" style={{ marginBottom: '0.3rem' }}>
-              Daily Habits
+          {/* Compact Collapsible Daily Habits */}
+          <details className="clean-acc">
+            <summary>
+              <span>
+                Daily Habits ·{' '}
+                <span className="tabular" style={{ color: 'var(--text-soft)' }}>
+                  {currentLog.checkedRules.length}/{DIET_RULES.length}
+                </span>
+              </span>
+              <ChevronDown size={16} color="#6f7787" />
+            </summary>
+            <div style={{ padding: '0 0.95rem 0.6rem', borderTop: '1px solid var(--border)' }}>
+              {DIET_RULES.map((r) => (
+                <label key={r.id} className="check-label">
+                  <input
+                    type="checkbox"
+                    checked={currentLog.checkedRules.includes(r.id)}
+                    onChange={() => toggleDietRule(r.id)}
+                  />
+                  <span style={{ fontSize: '0.84rem' }}>{r.label}</span>
+                </label>
+              ))}
             </div>
-            {DIET_RULES.map((r) => (
-              <label key={r.id} className="check-label">
-                <input
-                  type="checkbox"
-                  checked={currentLog.checkedRules.includes(r.id)}
-                  onChange={() => toggleDietRule(r.id)}
-                />
-                <span style={{ fontSize: '0.84rem' }}>{r.label}</span>
-              </label>
-            ))}
-          </section>
+          </details>
         </main>
       )}
 
       {/* TAB 4: ANALYTICS */}
       {tab === 'analytics' && (
         <main className="stack">
-          {/* Transformation Hero */}
-          <section className="card">
+          <section className="card card-hero">
             <div className="card-head" style={{ marginBottom: '0.6rem' }}>
               <div>
                 <div className="micro-label">Started {formatShortDate(state.goals.startDate)}</div>
@@ -1425,7 +1278,6 @@ export default function App() {
             </div>
           </section>
 
-          {/* Weight Chart + Logger */}
           <section className="card">
             <h2 className="card-title" style={{ marginBottom: '0.45rem' }}>
               Weight Trend
@@ -1450,7 +1302,6 @@ export default function App() {
             </form>
           </section>
 
-          {/* Average Snapshot */}
           <section className="grid-2">
             <div className="metric-tile">
               <div className="metric-top">Avg Steps / Day</div>
@@ -1471,7 +1322,6 @@ export default function App() {
             </div>
           </section>
 
-          {/* Steps Chart (Only real days from Jan 1!) */}
           <section className="card">
             <div className="card-head" style={{ marginBottom: '0.35rem' }}>
               <h2 className="card-title">Daily Steps</h2>
@@ -1484,7 +1334,6 @@ export default function App() {
             />
           </section>
 
-          {/* Protein Chart */}
           <section className="card">
             <div className="card-head" style={{ marginBottom: '0.35rem' }}>
               <h2 className="card-title">Daily Protein</h2>
@@ -1493,7 +1342,7 @@ export default function App() {
             <BarChart
               points={journeyDays.map((d) => ({
                 label: d.label,
-                value: calcDayNutrition(d.log).protein,
+                value: calcMacros(d.log.foods).protein,
               }))}
               goal={state.goals.proteinGoal}
               color="#38bdf8"
@@ -1501,31 +1350,30 @@ export default function App() {
             />
           </section>
 
-          {/* Consistency Scorecard */}
           <section className="card">
             <h2 className="card-title" style={{ marginBottom: '0.65rem' }}>
               Consistency ({analyticsStats.count} {analyticsStats.count === 1 ? 'Day' : 'Days'})
             </h2>
-            <div className="grid-2">
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                Workouts logged:{' '}
+            <div className="grid-2" style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+              <div>
+                Workouts:{' '}
                 <strong className="tabular" style={{ color: 'var(--text)' }}>
                   {analyticsStats.workoutsHit}/{analyticsStats.count}
                 </strong>
               </div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                10k Steps hit:{' '}
+              <div>
+                10k Steps:{' '}
                 <strong className="tabular" style={{ color: 'var(--text)' }}>
                   {analyticsStats.stepDaysHit}/{analyticsStats.count}
                 </strong>
               </div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+              <div>
                 Protein ≥85%:{' '}
                 <strong className="tabular" style={{ color: 'var(--text)' }}>
                   {analyticsStats.proDaysHit}/{analyticsStats.count}
                 </strong>
               </div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+              <div>
                 Water ≥80%:{' '}
                 <strong className="tabular" style={{ color: 'var(--text)' }}>
                   {analyticsStats.waterDaysHit}/{analyticsStats.count}
@@ -1534,7 +1382,6 @@ export default function App() {
             </div>
           </section>
 
-          {/* Waist */}
           <section className="card">
             <div className="card-head" style={{ marginBottom: '0.45rem' }}>
               <div>
@@ -1563,7 +1410,6 @@ export default function App() {
             </form>
           </section>
 
-          {/* Strength PRs */}
           <section className="card">
             <div className="card-head" style={{ marginBottom: '0.25rem' }}>
               <h2 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1606,7 +1452,6 @@ export default function App() {
             )}
           </section>
 
-          {/* 2027 Roadmap */}
           <section className="card">
             <h2 className="card-title" style={{ marginBottom: '0.65rem' }}>
               2027 Roadmap
@@ -1655,7 +1500,7 @@ export default function App() {
         />
       )}
 
-      {/* 4-Tab Native iOS Bottom Navigation */}
+      {/* Bottom Tab Bar */}
       <nav className="tab-bar" aria-label="Main navigation">
         <div className="tab-bar-inner">
           {(
@@ -1692,10 +1537,20 @@ export default function App() {
         onClose={() => setStepsModalOpen(false)}
       />
 
-      <AddFoodModal
-        open={foodModalOpen}
-        onAdd={addCustomFood}
-        onClose={() => setFoodModalOpen(false)}
+      <SlotAddModal
+        open={slotSheet.open}
+        initialSlot={slotSheet.slot}
+        initialTab={slotSheet.tab}
+        recentFoods={recentFoods}
+        onAddEntries={addFoodEntries}
+        onClose={() => setSlotSheet((s) => ({ ...s, open: false }))}
+      />
+
+      <EditFoodModal
+        entry={editingFood}
+        onSave={updateFoodEntry}
+        onDelete={deleteFoodEntry}
+        onClose={() => setEditingFood(null)}
       />
 
       <ExerciseModal
@@ -1735,7 +1590,7 @@ export default function App() {
         </div>
         <div className="dialog-body">
           <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
-            Clears all logged workouts, steps, meals, weights, and PRs back to a clean Jan 1 start. Export a JSON backup first if needed.
+            Clears all logged workouts, steps, meals, weights, and PRs back to a clean Jan 1 start.
           </p>
           <div className="grid-2">
             <button type="button" className="btn btn-soft" autoFocus onClick={() => resetDialogRef.current?.close()}>
@@ -1745,7 +1600,7 @@ export default function App() {
               type="button"
               className="btn btn-danger"
               onClick={() => {
-                localStorage.removeItem('corecut_app_state_v2');
+                localStorage.removeItem('corecut_app_state_v3');
                 setState(getDefaultState());
                 resetDialogRef.current?.close();
                 setToast('Reset to Day 1');
