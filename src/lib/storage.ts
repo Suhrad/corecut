@@ -11,8 +11,9 @@ export interface SetLog {
 
 export interface CardioLog {
   minutes: number;
-  incline: number;
-  speed: number;
+  distanceKm: number;
+  incline?: number;
+  speed?: number;
   done: boolean;
 }
 
@@ -233,14 +234,23 @@ export interface DayActivityStats {
 // Evidence-based conservative active-burn calculations for a 6'0" lifter
 export function computeDayActivity(log: DailyLog, bodyWeightKg: number): DayActivityStats {
   const steps = Math.max(0, log.steps || 0);
-  const autoDistanceKm = (steps * STRIDE_METERS) / 1000;
+  const cardioDist =
+    log.cardio?.done && typeof log.cardio.distanceKm === 'number' && log.cardio.distanceKm > 0
+      ? log.cardio.distanceKm
+      : 0;
+  const cardioMin =
+    log.cardio?.done && log.cardio.minutes > 0 ? Math.round(log.cardio.minutes) : 0;
+
+  // Use the greater of step-derived or treadmill distance to avoid double-counting
+  const stepDistanceKm = (steps * STRIDE_METERS) / 1000;
+  const autoDistanceKm = Math.max(stepDistanceKm, cardioDist);
   const distanceKm =
     typeof log.distanceKmOverride === 'number' && log.distanceKmOverride > 0
       ? log.distanceKmOverride
       : autoDistanceKm;
 
   // Net active walking kcal ≈ 0.75 kcal / kg / km (avoids double-counting resting BMR)
-  const walkKcal = Math.round(distanceKm * bodyWeightKg * 0.75);
+  const walkKcal = Math.round(Math.max(stepDistanceKm, log.distanceKmOverride && log.distanceKmOverride > 0 ? log.distanceKmOverride : 0) * bodyWeightKg * 0.75);
 
   const completedSets = Object.values(log.workoutSets || {}).reduce(
     (sum, sets) => sum + sets.filter((s) => s.done).length,
@@ -249,11 +259,11 @@ export function computeDayActivity(log: DailyLog, bodyWeightKg: number): DayActi
   // Conservative strength net burn (~13 kcal per completed hard set including rest periods)
   const gymKcal = Math.round(completedSets * 13);
 
-  // Modest incline bonus when treadmill cardio is completed (>1% grade)
+  // Auto treadmill burn based on logged distance (only adds the delta beyond step burn)
+  const cardioKcal =
+    cardioDist > 0 ? Math.round(cardioDist * bodyWeightKg * 0.75) : 0;
   const inclineBonusKcal =
-    log.cardio?.done && log.cardio.minutes > 0
-      ? Math.round(log.cardio.minutes * Math.max(0, log.cardio.incline - 1) * 0.85)
-      : 0;
+    cardioKcal > 0 ? Math.max(0, cardioKcal - walkKcal) : 0;
 
   const autoBurnKcal = walkKcal + gymKcal + inclineBonusKcal;
   const totalBurnKcal =
@@ -261,8 +271,8 @@ export function computeDayActivity(log: DailyLog, bodyWeightKg: number): DayActi
       ? Math.round(log.caloriesBurnedOverride)
       : autoBurnKcal;
 
-  // Estimated active time: ~100 steps/min walking + ~2.5 min per strength set + incline extra
-  const walkMin = Math.round(steps / 100);
+  // Estimated active time: max(steps/100, treadmill min) + ~2.5 min per strength set + posture
+  const walkMin = Math.max(Math.round(steps / 100), cardioMin);
   const liftMin = Math.round(completedSets * 2.5);
   const postureMin = log.postureDone ? 8 : Math.round((log.checkedPostureIds.length / 5) * 8);
   const autoActiveMin = walkMin + liftMin + postureMin;

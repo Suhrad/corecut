@@ -853,127 +853,115 @@ export default function App() {
             </div>
           </section>
 
-          {currentPlan.cardio && (
-            <section className={`ex-card ${currentLog.cardio?.done ? 'complete' : ''}`}>
-              <div className="ex-top">
-                <button
-                  type="button"
-                  className="ex-thumb"
-                  aria-label={currentPlan.cardio.title}
-                  onClick={() =>
-                    setActiveExercise({
-                      id: currentPlan.cardio!.id,
-                      name: currentPlan.cardio!.title,
-                      sets: 1,
-                      repRange: `${currentPlan.cardio!.defaultMinutes} min`,
-                      targetMinReps: currentPlan.cardio!.defaultMinutes,
-                      targetMaxReps: currentPlan.cardio!.defaultMinutes,
-                      restSec: 0,
-                      muscles: 'Cardio & Warm-Up',
-                      equipment: 'Window-Wall Treadmills',
-                      image: currentPlan.cardio!.image,
-                      cue: currentPlan.cardio!.notes,
-                      formSteps: [
-                        `Incline: ${currentPlan.cardio!.defaultIncline}%`,
-                        `Speed: ${currentPlan.cardio!.defaultSpeed} km/h`,
-                        'Keep hands off handrails for posture & extra burn.',
-                      ],
-                    })
-                  }
-                >
-                  <img src={currentPlan.cardio.image} alt={currentPlan.cardio.title} />
-                </button>
-                <div className="ex-meta">
-                  <div className="ex-tags">
-                    <span className="chip chip-emerald tabular">{currentPlan.cardio.timeWindow}</span>
-                    <span className="chip">Fixed Walk</span>
-                  </div>
-                  <div className="ex-name">{currentPlan.cardio.title}</div>
-                  <div className="ex-cue">{currentPlan.cardio.notes}</div>
-                </div>
-              </div>
-              <div className="sets-wrap">
-                <div className="set-grid" style={{ gridTemplateColumns: '1fr 1fr 1fr 44px' }}>
-                  <span className="set-head">Min</span>
-                  <span className="set-head">Incline</span>
-                  <span className="set-head">Speed</span>
-                  <span className="set-head">Done</span>
-                </div>
-                <div className="set-grid" style={{ gridTemplateColumns: '1fr 1fr 1fr 44px' }}>
-                  <input
-                    className="cell-input tabular"
-                    type="number"
-                    inputMode="decimal"
-                    value={currentLog.cardio?.minutes ?? currentPlan.cardio.defaultMinutes}
-                    onChange={(e) =>
-                      updateDay(selectedDate, (log) => ({
-                        ...log,
-                        cardio: {
-                          minutes: Number(e.target.value) || 0,
-                          incline: log.cardio?.incline ?? currentPlan.cardio!.defaultIncline,
-                          speed: log.cardio?.speed ?? currentPlan.cardio!.defaultSpeed,
-                          done: log.cardio?.done ?? false,
-                        },
-                      }))
-                    }
-                  />
-                  <input
-                    className="cell-input tabular"
-                    type="number"
-                    inputMode="decimal"
-                    value={currentLog.cardio?.incline ?? currentPlan.cardio.defaultIncline}
-                    onChange={(e) =>
-                      updateDay(selectedDate, (log) => ({
-                        ...log,
-                        cardio: {
-                          minutes: log.cardio?.minutes ?? currentPlan.cardio!.defaultMinutes,
-                          incline: Number(e.target.value) || 0,
-                          speed: log.cardio?.speed ?? currentPlan.cardio!.defaultSpeed,
-                          done: log.cardio?.done ?? false,
-                        },
-                      }))
-                    }
-                  />
-                  <input
-                    className="cell-input tabular"
-                    type="number"
-                    inputMode="decimal"
-                    step="0.1"
-                    value={currentLog.cardio?.speed ?? currentPlan.cardio.defaultSpeed}
-                    onChange={(e) =>
-                      updateDay(selectedDate, (log) => ({
-                        ...log,
-                        cardio: {
-                          minutes: log.cardio?.minutes ?? currentPlan.cardio!.defaultMinutes,
-                          incline: log.cardio?.incline ?? currentPlan.cardio!.defaultIncline,
-                          speed: Number(e.target.value) || 0,
-                          done: log.cardio?.done ?? false,
-                        },
-                      }))
-                    }
-                  />
+          {currentPlan.cardio && (() => {
+            const cMin = currentLog.cardio?.minutes ?? currentPlan.cardio.defaultMinutes;
+            const cDist = currentLog.cardio?.distanceKm ?? currentPlan.cardio.defaultDistanceKm;
+            const cSpeed = cMin > 0 ? Math.round(((cDist / cMin) * 60) * 10) / 10 : 0;
+            const cKcal = Math.round(cDist * latestWeight * 0.75);
+            return (
+              <section className={`ex-card ${currentLog.cardio?.done ? 'complete' : ''}`}>
+                <div className="ex-top">
                   <button
                     type="button"
-                    className={`tick-btn ${currentLog.cardio?.done ? 'checked' : ''}`}
-                    aria-label="Mark walk complete"
+                    className="ex-thumb"
+                    aria-label={currentPlan.cardio.title}
                     onClick={() =>
-                      updateDay(selectedDate, (log) => ({
-                        ...log,
-                        cardio: {
-                          minutes: log.cardio?.minutes ?? currentPlan.cardio!.defaultMinutes,
-                          incline: log.cardio?.incline ?? currentPlan.cardio!.defaultIncline,
-                          speed: log.cardio?.speed ?? currentPlan.cardio!.defaultSpeed,
-                          done: !(log.cardio?.done ?? false),
-                        },
-                      }))
+                      setActiveExercise({
+                        id: currentPlan.cardio!.id,
+                        name: currentPlan.cardio!.title,
+                        sets: 1,
+                        repRange: `${cMin} min · ${cDist} km`,
+                        targetMinReps: cMin,
+                        targetMaxReps: cMin,
+                        restSec: 0,
+                        muscles: 'Cardio & Warm-Up',
+                        equipment: 'Window-Wall Treadmills',
+                        image: currentPlan.cardio!.image,
+                        cue: currentPlan.cardio!.notes,
+                        formSteps: [
+                          `Target: ${cMin} min · ${cDist} km (~${cSpeed} km/h avg speed)`,
+                          `Est. active burn: ~${cKcal} kcal`,
+                          'Keep hands off handrails for posture & extra burn.',
+                        ],
+                      })
                     }
                   >
-                    <Check size={17} />
+                    <img src={currentPlan.cardio.image} alt={currentPlan.cardio.title} />
                   </button>
+                  <div className="ex-meta">
+                    <div className="ex-tags">
+                      <span className="chip chip-emerald tabular">{currentPlan.cardio.timeWindow}</span>
+                      <span className="chip tabular">{cSpeed} km/h</span>
+                      <span className="chip chip-amber tabular">~{cKcal} kcal</span>
+                    </div>
+                    <div className="ex-name">{currentPlan.cardio.title}</div>
+                    <div className="ex-cue">{currentPlan.cardio.notes}</div>
+                  </div>
                 </div>
-              </div>
-            </section>
-          )}
+                <div className="sets-wrap">
+                  <div className="set-grid" style={{ gridTemplateColumns: '1fr 1fr 44px' }}>
+                    <span className="set-head">Minutes</span>
+                    <span className="set-head">Distance (km)</span>
+                    <span className="set-head">Done</span>
+                  </div>
+                  <div className="set-grid" style={{ gridTemplateColumns: '1fr 1fr 44px' }}>
+                    <input
+                      className="cell-input tabular"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      value={cMin}
+                      onChange={(e) =>
+                        updateDay(selectedDate, (log) => ({
+                          ...log,
+                          cardio: {
+                            minutes: Math.max(0, Number(e.target.value) || 0),
+                            distanceKm: log.cardio?.distanceKm ?? currentPlan.cardio!.defaultDistanceKm,
+                            done: log.cardio?.done ?? false,
+                          },
+                        }))
+                      }
+                    />
+                    <input
+                      className="cell-input tabular"
+                      type="number"
+                      inputMode="decimal"
+                      step="0.05"
+                      min={0}
+                      value={cDist}
+                      onChange={(e) =>
+                        updateDay(selectedDate, (log) => ({
+                          ...log,
+                          cardio: {
+                            minutes: log.cardio?.minutes ?? currentPlan.cardio!.defaultMinutes,
+                            distanceKm: Math.max(0, Number(e.target.value) || 0),
+                            done: log.cardio?.done ?? false,
+                          },
+                        }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className={`tick-btn ${currentLog.cardio?.done ? 'checked' : ''}`}
+                      aria-label="Mark walk complete"
+                      onClick={() =>
+                        updateDay(selectedDate, (log) => ({
+                          ...log,
+                          cardio: {
+                            minutes: log.cardio?.minutes ?? currentPlan.cardio!.defaultMinutes,
+                            distanceKm: log.cardio?.distanceKm ?? currentPlan.cardio!.defaultDistanceKm,
+                            done: !(log.cardio?.done ?? false),
+                          },
+                        }))
+                      }
+                    >
+                      <Check size={17} />
+                    </button>
+                  </div>
+                </div>
+              </section>
+            );
+          })()}
 
           {currentPlan.exercises.map((ex) => {
             const sets = getSets(ex);

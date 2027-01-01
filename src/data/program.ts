@@ -26,8 +26,7 @@ export interface CardioDef {
   timeWindow: string;
   image: string;
   defaultMinutes: number;
-  defaultIncline: number;
-  defaultSpeed: number;
+  defaultDistanceKm: number;
   notes: string;
 }
 
@@ -84,9 +83,8 @@ export const DAY_PLAN: Record<DayKey, DayPlan> = {
       timeWindow: '6:30–6:50',
       image: '/images/incline-walk.jpg',
       defaultMinutes: 20,
-      defaultIncline: 3,
-      defaultSpeed: 4.0,
-      notes: 'Window-wall Treadmills. Keep incline moderate (2–4%) on lift days to save peak strength.',
+      defaultDistanceKm: 1.35,
+      notes: 'Window-wall Treadmills. Enter minutes & distance — speed and calories calculate automatically.',
     },
     exercises: [
       {
@@ -227,9 +225,8 @@ export const DAY_PLAN: Record<DayKey, DayPlan> = {
       timeWindow: '6:30–6:50',
       image: '/images/incline-walk.jpg',
       defaultMinutes: 20,
-      defaultIncline: 2,
-      defaultSpeed: 3.8,
-      notes: 'Keep it easy (2% incline) so quads & glutes stay fresh for Smith squats at 6:50.',
+      defaultDistanceKm: 1.25,
+      notes: 'Keep pace smooth so quads & glutes stay fresh for Smith squats at 6:50.',
     },
     exercises: [
       {
@@ -350,9 +347,8 @@ export const DAY_PLAN: Record<DayKey, DayPlan> = {
       timeWindow: '6:30–6:50',
       image: '/images/incline-walk.jpg',
       defaultMinutes: 20,
-      defaultIncline: 8,
-      defaultSpeed: 4.3,
-      notes: 'Window-wall Treadmill @ 7–9% incline, NO handrails! Gets your heart rate pumping fast.',
+      defaultDistanceKm: 1.45,
+      notes: 'Window-wall Treadmill (or Elliptical). Push steady pace, NO handrails!',
     },
     exercises: [
       {
@@ -477,9 +473,8 @@ export const DAY_PLAN: Record<DayKey, DayPlan> = {
       timeWindow: '6:30–6:50',
       image: '/images/incline-walk.jpg',
       defaultMinutes: 20,
-      defaultIncline: 3,
-      defaultSpeed: 4.0,
-      notes: 'Steady 3% incline warm-up so upper body stays explosive for 6:50 lifting.',
+      defaultDistanceKm: 1.35,
+      notes: 'Steady warm-up walk so upper body stays explosive for 6:50 lifting.',
     },
     exercises: [
       {
@@ -620,9 +615,8 @@ export const DAY_PLAN: Record<DayKey, DayPlan> = {
       timeWindow: '6:30–6:50',
       image: '/images/incline-walk.jpg',
       defaultMinutes: 20,
-      defaultIncline: 2,
-      defaultSpeed: 3.8,
-      notes: 'Keep it smooth (2% incline) before heavy horizontal leg press at 6:50.',
+      defaultDistanceKm: 1.25,
+      notes: 'Keep it smooth before heavy horizontal leg press at 6:50.',
     },
     exercises: [
       {
@@ -764,9 +758,8 @@ export const DAY_PLAN: Record<DayKey, DayPlan> = {
       timeWindow: '6:30–6:50',
       image: '/images/incline-walk.jpg',
       defaultMinutes: 20,
-      defaultIncline: 4,
-      defaultSpeed: 4.2,
-      notes: 'Brisk 4% incline — saves energy for the full Arms, Shoulders & Sweat workout at 6:50!',
+      defaultDistanceKm: 1.4,
+      notes: 'Brisk warm-up walk — saves energy for the full Arms, Shoulders & Sweat workout at 6:50!',
     },
     exercises: [
       {
