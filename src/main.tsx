@@ -16,3 +16,19 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
     });
   });
 }
+
+// Keep standalone iPhone PWA feel crisp — block accidental pinch-zoom gestures
+document.addEventListener(
+  'gesturestart',
+  (e) => {
+    e.preventDefault();
+  },
+  { passive: false }
+);
+document.addEventListener(
+  'gesturechange',
+  (e) => {
+    e.preventDefault();
+  },
+  { passive: false }
+);

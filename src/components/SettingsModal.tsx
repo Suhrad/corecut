@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { X, Download, Upload, Copy, RotateCcw, Sparkles, LogOut } from 'lucide-react';
-import { getSavedGeminiKey, setSavedGeminiKey } from '../lib/foodEstimator';
+import { getSavedGeminiKey, setSavedGeminiKey, testGeminiKey } from '../lib/foodEstimator';
 import { attachDialogLightDismissFallback, type UserGoals } from '../lib/storage';
 
 interface SettingsModalProps {
@@ -30,6 +30,16 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const [geminiKey, setGeminiKey] = useState(() => getSavedGeminiKey());
+  const [keyStatus, setKeyStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [testingKey, setTestingKey] = useState(false);
+
+  const handleTestKey = async () => {
+    setTestingKey(true);
+    setKeyStatus(null);
+    const res = await testGeminiKey(geminiKey);
+    setTestingKey(false);
+    setKeyStatus(res);
+  };
 
   useEffect(() => {
     const d = ref.current;
@@ -142,19 +152,42 @@ export function SettingsModal({
           <p style={{ fontSize: '0.74rem', color: 'var(--text-soft)', marginBottom: '0.45rem', lineHeight: 1.4 }}>
             Paste a free Google Gemini API key to enable <strong>real food photo scanning</strong> directly on your iPhone. Saved only on this device — never exported or sent to GitHub.
           </p>
-          <input
-            className="text-input"
-            type="password"
-            placeholder="AQ... or AIza... (optional)"
-            value={geminiKey}
-            onChange={(e) => {
-              setGeminiKey(e.target.value);
-              setSavedGeminiKey(e.target.value);
-            }}
-          />
-          {geminiKey && (
-            <div style={{ fontSize: '0.71rem', color: 'var(--accent)', marginTop: 4 }}>
-              Gemini Vision active on this device
+          <div style={{ display: 'flex', gap: '0.45rem' }}>
+            <input
+              className="text-input"
+              type="password"
+              placeholder="AQ... or AIza... (optional)"
+              value={geminiKey}
+              onChange={(e) => {
+                setGeminiKey(e.target.value);
+                setSavedGeminiKey(e.target.value);
+                setKeyStatus(null);
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-soft btn-sm"
+              disabled={testingKey || !geminiKey.trim()}
+              onClick={handleTestKey}
+            >
+              {testingKey ? '...' : 'Test'}
+            </button>
+          </div>
+          {keyStatus && (
+            <div
+              style={{
+                fontSize: '0.72rem',
+                color: keyStatus.ok ? 'var(--accent)' : 'var(--rose)',
+                marginTop: 5,
+                lineHeight: 1.38,
+              }}
+            >
+              {keyStatus.ok ? `✓ ${keyStatus.message}` : keyStatus.message}
+            </div>
+          )}
+          {!keyStatus && geminiKey && (
+            <div style={{ fontSize: '0.71rem', color: 'var(--text-soft)', marginTop: 4 }}>
+              Key saved on this device — tap <strong>Test</strong> to verify connection.
             </div>
           )}
         </div>

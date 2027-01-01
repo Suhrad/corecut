@@ -47,6 +47,9 @@ html {
     system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  touch-action: manipulation;
+  overscroll-behavior-x: none;
+  -webkit-text-size-adjust: 100%;
   scroll-padding-bottom: calc(var(--nav-height) + 1.5rem + env(safe-area-inset-bottom, 0px));
 }
 
@@ -60,6 +63,9 @@ body {
   color: var(--text);
   min-block-size: 100dvh;
   overflow-wrap: break-word;
+  touch-action: manipulation;
+  overscroll-behavior-x: none;
+  overscroll-behavior-y: contain;
 }
 
 h1, h2, h3, h4 {
@@ -91,7 +97,17 @@ button {
   cursor: pointer;
   border: 1px solid transparent;
   background: transparent;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
   transition: transform 0.1s ease, background-color 0.15s ease, opacity 0.15s ease, border-color 0.15s ease;
+}
+
+/* Prevent iOS Safari automatic focus-zoom on ALL inputs (<16px triggers zoom!) */
+input,
+select,
+textarea {
+  font-size: 16px;
 }
 
 button:active:not(:disabled) {
@@ -884,9 +900,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 0.5rem;
+  padding: 0.5rem 0.35rem;
   text-align: center;
-  font-size: 0.92rem;
+  font-size: 16px;
   font-weight: 600;
 }
 
@@ -920,7 +936,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 0.62rem 0.85rem;
-  font-size: 0.92rem;
+  font-size: 16px;
   font-weight: 500;
   color: var(--text);
 }

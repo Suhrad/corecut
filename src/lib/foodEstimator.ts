@@ -404,12 +404,61 @@ export async function compressFoodImage(file: File): Promise<{
   });
 }
 
+const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+
+function cleanJsonText(raw: string): string {
+  return raw.replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
+}
+
+export async function testGeminiKey(
+  apiKey: string
+): Promise<{ ok: boolean; message: string; model?: string }> {
+  const key = apiKey.trim();
+  if (!key) return { ok: false, message: 'Paste a Gemini API key first.' };
+  let lastErr = 'Unknown error contacting Gemini.';
+  for (const model of GEMINI_MODELS) {
+    try {
+      const r = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': key,
+          },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: 'Reply with OK' }] }],
+            generationConfig: { maxOutputTokens: 8 },
+          }),
+        }
+      );
+      if (r.ok) {
+        return { ok: true, message: `Connected (${model})`, model };
+      }
+      const errBody = await r.text();
+      try {
+        const parsed = JSON.parse(errBody) as { error?: { message?: string } };
+        lastErr = `HTTP ${r.status}: ${parsed.error?.message || errBody.slice(0, 120)}`;
+      } catch {
+        lastErr = `HTTP ${r.status}: ${errBody.slice(0, 120)}`;
+      }
+      if (r.status === 401 || r.status === 403 || r.status === 400) {
+        // Key or auth error — don't bother retrying other models unless 404
+        if (!/not found|model/i.test(lastErr)) break;
+      }
+    } catch (e) {
+      lastErr = e instanceof Error ? e.message : 'Network/CORS error calling Gemini.';
+    }
+  }
+  return { ok: false, message: lastErr };
+}
+
 async function callDirectGemini(
   apiKey: string,
   text: string,
   imageBase64?: string,
   mimeType = 'image/jpeg'
-): Promise<EstimatedFood | null> {
+): Promise<{ result: EstimatedFood | null; error?: string }> {
   const parts: Record<string, unknown>[] = [
     {
       text:
@@ -420,66 +469,95 @@ async function callDirectGemini(
   if (imageBase64) {
     parts.push({ inline_data: { mime_type: mimeType, data: imageBase64 } });
   }
-  const r = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-      apiKey
-    )}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: AI_SYSTEM_PROMPT }] },
-        contents: [{ parts }],
-        generationConfig: { temperature: 0.1, responseMimeType: 'application/json' },
-      }),
+
+  let lastErr = 'Gemini returned no response.';
+  for (const model of GEMINI_MODELS) {
+    try {
+      const r = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey.trim(),
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: AI_SYSTEM_PROMPT }] },
+            contents: [{ parts }],
+            generationConfig: { temperature: 0.1, responseMimeType: 'application/json' },
+          }),
+        }
+      );
+      if (!r.ok) {
+        const errBody = await r.text();
+        try {
+          const parsedErr = JSON.parse(errBody) as { error?: { message?: string } };
+          lastErr = `Gemini HTTP ${r.status}: ${parsedErr.error?.message || 'Request rejected'}`;
+        } catch {
+          lastErr = `Gemini HTTP ${r.status}: Request rejected`;
+        }
+        if (r.status === 404) continue; // Try fallback model
+        return { result: null, error: lastErr };
+      }
+
+      const data = (await r.json()) as {
+        candidates?: { content?: { parts?: { text?: string }[] } }[];
+      };
+      const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!raw) {
+        lastErr = 'Gemini returned an empty answer.';
+        continue;
+      }
+      const parsed = JSON.parse(cleanJsonText(raw)) as Partial<EstimatedFood>;
+      if (typeof parsed.calories !== 'number' || !parsed.name) {
+        lastErr = 'Gemini response could not be read as meal macros.';
+        continue;
+      }
+      const detected = detectMealSlotAndTime(text);
+      return {
+        result: {
+          name: parsed.name,
+          slot: (parsed.slot as MealSlot) || detected.slot,
+          time: parsed.time || detected.time,
+          serving: parsed.serving || 'AI portion estimate',
+          calories: Math.round(parsed.calories),
+          protein: Math.round(parsed.protein || 0),
+          carbs: Math.round(parsed.carbs || 0),
+          fat: Math.round(parsed.fat || 0),
+          items: Array.isArray(parsed.items) ? parsed.items : [],
+          note: parsed.note || 'Estimated by Gemini Vision AI.',
+          source: 'ai',
+        },
+      };
+    } catch (e) {
+      lastErr = e instanceof Error ? e.message : 'Network error calling Gemini.';
     }
-  );
-  if (!r.ok) return null;
-  const data = (await r.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-  };
-  const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!raw) return null;
-  const parsed = JSON.parse(raw) as Partial<EstimatedFood>;
-  if (typeof parsed.calories !== 'number' || !parsed.name) return null;
-  const detected = detectMealSlotAndTime(text);
-  return {
-    name: parsed.name,
-    slot: (parsed.slot as MealSlot) || detected.slot,
-    time: parsed.time || detected.time,
-    serving: parsed.serving || 'AI portion estimate',
-    calories: Math.round(parsed.calories),
-    protein: Math.round(parsed.protein || 0),
-    carbs: Math.round(parsed.carbs || 0),
-    fat: Math.round(parsed.fat || 0),
-    items: Array.isArray(parsed.items) ? parsed.items : [],
-    note: parsed.note || 'Estimated by Gemini Vision AI.',
-    source: 'ai',
-  };
+  }
+  return { result: null, error: lastErr };
 }
 
 export async function estimateFoodSmart(
   text: string,
   image?: { base64: string; mimeType: string } | null
-): Promise<{ result: EstimatedFood | null; needsKeyForPhoto?: boolean }> {
-  // 1. User's own local Gemini API key (works even on static GitHub Pages / offline Vercel fallback!)
-  const userKey = getSavedGeminiKey();
+): Promise<{ result: EstimatedFood | null; needsKeyForPhoto?: boolean; apiError?: string }> {
+  const userKey = getSavedGeminiKey().trim();
+  let directError: string | undefined;
+
+  // 1. User's own local Gemini API key (never silently swallow errors!)
   if (userKey) {
-    try {
-      const ai = await callDirectGemini(userKey, text, image?.base64, image?.mimeType);
-      if (ai) return { result: ai };
-    } catch {
-      // fall through
-    }
+    const direct = await callDirectGemini(userKey, text, image?.base64, image?.mimeType);
+    if (direct.result) return { result: direct.result };
+    directError = direct.error;
   }
 
   // 2. Server endpoint (/api/estimate-food on Vercel with server env vars)
   try {
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 7000);
+    const timeout = window.setTimeout(() => controller.abort(), 9000);
     const res = await fetch('/api/estimate-food', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
       body: JSON.stringify({
         text,
         imageBase64: image?.base64,
@@ -510,14 +588,21 @@ export async function estimateFoodSmart(
       }
     }
   } catch {
-    // static preview / offline
+    // offline or static preview
   }
 
-  // 3. If photo-only without text and no AI key available, be honest & guide the user
+  // 3. Honest error for photo-only mode: NEVER say "Add a key" if a key IS already saved!
   if (image && !text.trim()) {
+    if (userKey && directError) {
+      return { result: null, apiError: directError };
+    }
     return { result: null, needsKeyForPhoto: true };
   }
 
-  // 4. Instant smart Gujarati/Indian local parser (nails "1/2 of 1/4th of rotla, odo", etc.!)
-  return { result: estimateFoodLocally(text) };
+  // 4. Instant smart Gujarati/Indian local parser fallback (with optional hint if key failed)
+  const local = estimateFoodLocally(text);
+  if (local && directError) {
+    return { result: local, apiError: directError };
+  }
+  return { result: local, apiError: directError };
 }

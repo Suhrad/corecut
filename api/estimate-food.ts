@@ -70,6 +70,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
   const geminiKey = process.env.GEMINI_API_KEY;
   const openaiKey = process.env.OPENAI_API_KEY;
 
+  const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
   try {
     if (geminiKey) {
       const parts: Record<string, unknown>[] = [];
@@ -85,32 +86,36 @@ export default async function handler(req: VercelReq, res: VercelRes) {
         });
       }
 
-      const r = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-          geminiKey
-        )}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-            contents: [{ parts }],
-            generationConfig: {
-              temperature: 0.1,
-              responseMimeType: 'application/json',
+      for (const model of models) {
+        const r = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': geminiKey,
             },
-          }),
-        }
-      );
-      if (r.ok) {
-        const data = (await r.json()) as {
-          candidates?: { content?: { parts?: { text?: string }[] } }[];
-        };
-        const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          res.status(200).json({ ...parsed, source: 'ai' });
-          return;
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+              contents: [{ parts }],
+              generationConfig: {
+                temperature: 0.1,
+                responseMimeType: 'application/json',
+              },
+            }),
+          }
+        );
+        if (r.ok) {
+          const data = (await r.json()) as {
+            candidates?: { content?: { parts?: { text?: string }[] } }[];
+          };
+          const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (raw) {
+            const clean = raw.replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
+            const parsed = JSON.parse(clean);
+            res.status(200).json({ ...parsed, source: 'ai', model });
+            return;
+          }
         }
       }
     }

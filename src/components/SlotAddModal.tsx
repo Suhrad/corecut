@@ -93,8 +93,12 @@ export function SlotAddModal({
     if (!query.trim() && !photo) return;
     setLoading(true);
     setError(null);
-    const { result, needsKeyForPhoto } = await estimateFoodSmart(query.trim(), photo);
+    const { result, needsKeyForPhoto, apiError } = await estimateFoodSmart(query.trim(), photo);
     setLoading(false);
+    if (apiError && !result) {
+      setError(`AI Vision error: ${apiError}`);
+      return;
+    }
     if (needsKeyForPhoto) {
       setError('Photo attached! Add a free Gemini key in Settings for auto dish vision — or type a short hint like "half rotla, odo".');
       return;
@@ -102,6 +106,9 @@ export function SlotAddModal({
     if (!result) {
       setError('Try naming foods like "1 bowl salad, 1/2 of 1/4th rotla, odo".');
       return;
+    }
+    if (apiError) {
+      setError(`Gemini skipped (${apiError}) — showing smart local estimate below.`);
     }
     // Use detected slot only when user opened general add or text explicitly mentioned another slot
     const hasExplicitSlot = /\bbreakfast\b|\bmorning\b|\bafternoon\b|\blunch\b|\bdinner\b|\bnight\b|\bevening\b|\bsnack\b|\bpost[\s-]?gym\b/i.test(
