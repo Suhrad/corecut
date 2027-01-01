@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { X, Download, Upload, Copy, RotateCcw, Sparkles, LogOut } from 'lucide-react';
-import { getSavedGeminiKey, setSavedGeminiKey, testGeminiKey } from '../lib/foodEstimator';
+import { useEffect, useRef } from 'react';
+import { X, Download, Upload, Copy, RotateCcw, LogOut } from 'lucide-react';
 import { attachDialogLightDismissFallback, type UserGoals } from '../lib/storage';
 
 interface SettingsModalProps {
@@ -29,17 +28,6 @@ export function SettingsModal({
   onClose,
 }: SettingsModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [geminiKey, setGeminiKey] = useState(() => getSavedGeminiKey());
-  const [keyStatus, setKeyStatus] = useState<{ ok: boolean; message: string } | null>(null);
-  const [testingKey, setTestingKey] = useState(false);
-
-  const handleTestKey = async () => {
-    setTestingKey(true);
-    setKeyStatus(null);
-    const res = await testGeminiKey(geminiKey);
-    setTestingKey(false);
-    setKeyStatus(res);
-  };
 
   useEffect(() => {
     const d = ref.current;
@@ -56,7 +44,7 @@ export function SettingsModal({
   const watchUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}/?steps=8500`
-      : 'https://your-app.vercel.app/?steps=8500';
+      : 'https://corecut-nu.vercel.app/?steps=8500';
 
   return (
     <dialog
@@ -76,7 +64,7 @@ export function SettingsModal({
       <div className="dialog-body">
         <div>
           <div className="micro-label" style={{ marginBottom: '0.55rem' }}>
-            Daily Targets
+            Daily Fitness Targets
           </div>
           <div className="grid-2">
             <div className="field">
@@ -85,8 +73,31 @@ export function SettingsModal({
                 id="s-steps"
                 className="text-input tabular"
                 type="number"
+                inputMode="numeric"
                 value={goals.stepsGoal}
                 onChange={(e) => onUpdateGoals({ stepsGoal: Math.max(1000, Number(e.target.value) || 0) })}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="s-burn">Active Burn (kcal)</label>
+              <input
+                id="s-burn"
+                className="text-input tabular"
+                type="number"
+                inputMode="numeric"
+                value={goals.burnGoalKcal}
+                onChange={(e) => onUpdateGoals({ burnGoalKcal: Math.max(200, Number(e.target.value) || 0) })}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="s-min">Active Time (min)</label>
+              <input
+                id="s-min"
+                className="text-input tabular"
+                type="number"
+                inputMode="numeric"
+                value={goals.activeMinGoal}
+                onChange={(e) => onUpdateGoals({ activeMinGoal: Math.max(20, Number(e.target.value) || 0) })}
               />
             </div>
             <div className="field">
@@ -95,29 +106,10 @@ export function SettingsModal({
                 id="s-water"
                 className="text-input tabular"
                 type="number"
+                inputMode="numeric"
                 step={250}
                 value={goals.waterMlGoal}
                 onChange={(e) => onUpdateGoals({ waterMlGoal: Math.max(500, Number(e.target.value) || 0) })}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="s-cal">Calories (kcal)</label>
-              <input
-                id="s-cal"
-                className="text-input tabular"
-                type="number"
-                value={goals.caloriesGoal}
-                onChange={(e) => onUpdateGoals({ caloriesGoal: Math.max(1200, Number(e.target.value) || 0) })}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="s-pro">Protein (g)</label>
-              <input
-                id="s-pro"
-                className="text-input tabular"
-                type="number"
-                value={goals.proteinGoal}
-                onChange={(e) => onUpdateGoals({ proteinGoal: Math.max(50, Number(e.target.value) || 0) })}
               />
             </div>
             <div className="field">
@@ -126,6 +118,7 @@ export function SettingsModal({
                 id="s-start"
                 className="text-input tabular"
                 type="number"
+                inputMode="decimal"
                 step={0.5}
                 value={goals.startWeight}
                 onChange={(e) => onUpdateGoals({ startWeight: Math.max(40, Number(e.target.value) || 0) })}
@@ -137,6 +130,7 @@ export function SettingsModal({
                 id="s-target"
                 className="text-input tabular"
                 type="number"
+                inputMode="decimal"
                 step={0.5}
                 value={goals.targetWeight}
                 onChange={(e) => onUpdateGoals({ targetWeight: Math.max(40, Number(e.target.value) || 0) })}
@@ -146,58 +140,11 @@ export function SettingsModal({
         </div>
 
         <div style={{ borderTop: '1px solid var(--border)', paddingTop: '0.85rem' }}>
-          <div className="micro-label" style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: '0.4rem' }}>
-            <Sparkles size={12} color="#34d399" /> AI Photo &amp; Meal Vision Key (Optional)
-          </div>
-          <p style={{ fontSize: '0.74rem', color: 'var(--text-soft)', marginBottom: '0.45rem', lineHeight: 1.4 }}>
-            Paste a free Google Gemini API key to enable <strong>real food photo scanning</strong> directly on your iPhone. Saved only on this device — never exported or sent to GitHub.
-          </p>
-          <div style={{ display: 'flex', gap: '0.45rem' }}>
-            <input
-              className="text-input"
-              type="password"
-              placeholder="AQ... or AIza... (optional)"
-              value={geminiKey}
-              onChange={(e) => {
-                setGeminiKey(e.target.value);
-                setSavedGeminiKey(e.target.value);
-                setKeyStatus(null);
-              }}
-            />
-            <button
-              type="button"
-              className="btn btn-soft btn-sm"
-              disabled={testingKey || !geminiKey.trim()}
-              onClick={handleTestKey}
-            >
-              {testingKey ? '...' : 'Test'}
-            </button>
-          </div>
-          {keyStatus && (
-            <div
-              style={{
-                fontSize: '0.72rem',
-                color: keyStatus.ok ? 'var(--accent)' : 'var(--rose)',
-                marginTop: 5,
-                lineHeight: 1.38,
-              }}
-            >
-              {keyStatus.ok ? `✓ ${keyStatus.message}` : keyStatus.message}
-            </div>
-          )}
-          {!keyStatus && geminiKey && (
-            <div style={{ fontSize: '0.71rem', color: 'var(--text-soft)', marginTop: 4 }}>
-              Key saved on this device — tap <strong>Test</strong> to verify connection.
-            </div>
-          )}
-        </div>
-
-        <div style={{ borderTop: '1px solid var(--border)', paddingTop: '0.85rem' }}>
           <div className="micro-label" style={{ marginBottom: '0.4rem' }}>
             Samsung Watch Shortcut Link
           </div>
           <p style={{ fontSize: '0.75rem', color: 'var(--text-soft)', marginBottom: '0.45rem', lineHeight: 1.4 }}>
-            Opening this URL with your step count auto-saves directly to today (works with Android HTTP Shortcuts / MacroDroid):
+            Opening this URL auto-saves your daily steps straight to Today (works with Android HTTP Shortcuts / MacroDroid):
           </p>
           <div className="code-line">{watchUrl}</div>
           <button
@@ -212,7 +159,7 @@ export function SettingsModal({
 
         <div style={{ borderTop: '1px solid var(--border)', paddingTop: '0.85rem' }}>
           <div className="micro-label" style={{ marginBottom: '0.5rem' }}>
-            Backup &amp; Reset
+            Backup &amp; Account
           </div>
           <div className="grid-2">
             <button type="button" className="btn btn-soft btn-sm" onClick={onExport}>

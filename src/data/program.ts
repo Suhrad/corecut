@@ -52,33 +52,12 @@ export interface PostureMove {
   cue: string;
 }
 
-export interface MealTemplate {
-  id: string;
-  slot: string;
-  time: string;
-  name: string;
-  details: string;
-  calories: number;
-  protein: number;
-  swapTip?: string;
-}
-
-export interface QuickFoodPreset {
-  id: string;
-  name: string;
-  serving: string;
-  calories: number;
-  protein: number;
-  tag: 'protein' | 'gujarati' | 'carb' | 'fruit' | 'extra';
-}
-
 export interface PhaseInfo {
   id: string;
   title: string;
   weightRange: string;
   bodyFat: string;
   timeline: string;
-  calories: string;
   targetWeightEnd: number;
   description: string;
 }
@@ -996,75 +975,6 @@ export const POSTURE_MOVES: PostureMove[] = [
   },
 ];
 
-export const MEAL_TEMPLATES: MealTemplate[] = [
-  {
-    id: 'breakfast',
-    slot: 'Breakfast (Your Routine + Protein)',
-    time: '8:30 AM',
-    name: '½ Bhakri + Milk (w/ Whey) + Roasted Chana',
-    details: 'Keep your ½ bhakri (light ghee) + 1 cup toned milk (mix 1 scoop whey!) + 30g roasted chana/dalia for crunch instead of gathiya',
-    calories: 475,
-    protein: 39,
-    swapTip: 'Craving gathiya? Limit to 20g max & add 150g Greek yogurt/hung curd. Prefer 1 scoop whey/day? Swap morning whey for 100g low-fat paneer.',
-  },
-  {
-    id: 'lunch',
-    slot: 'Lunch (Your Routine + Protein)',
-    time: '1:00 PM',
-    name: '1 Roti + Sabji + Chaas + Salad + Dal & Paneer',
-    details: 'Keep your 1 roti, sabji (less oil), 1 glass jeera chaas & salad — ADD 1 katori dal/kathol + 100g low-fat paneer (onion-garlic sauté)',
-    calories: 685,
-    protein: 39,
-    swapTip: 'No paneer at lunch? Add 40g boiled soya chunks or 1 bowl sprouted mag instead.',
-  },
-  {
-    id: 'post-gym',
-    slot: 'Post-Gym (After 7:30)',
-    time: '7:45 PM',
-    name: 'Whey Protein + Fresh Fruit',
-    details: '1 scoop whey protein in water + 1 medium apple / guava / papaya',
-    calories: 205,
-    protein: 25,
-    swapTip: 'If your 6:30–7:30 gym is AM, drink this shake at 7:45 AM and shift breakfast slightly later.',
-  },
-  {
-    id: 'dinner',
-    slot: 'Dinner (Your Routine + Protein)',
-    time: '8:30 PM',
-    name: '1 Whole Bhakri + Sabji + Paneer & Soya Bhurji',
-    details: 'Keep your 1 bhakri (light ghee) + sabji + salad — ADD 120g low-fat paneer + 40g dry-weight boiled soya chunks (onion-garlic masala)',
-    calories: 770,
-    protein: 53,
-    swapTip: 'Having 2 parathas? Save them for Sunday treat, or keep to 1 light paratha + cut oil by 1 tbsp.',
-  },
-];
-
-export const QUICK_FOOD_PRESETS: QuickFoodPreset[] = [
-  { id: 'whey', name: 'Whey Protein Scoop', serving: '1 scoop (30g)', calories: 120, protein: 24, tag: 'protein' },
-  { id: 'paneer-100', name: 'Low-Fat Paneer', serving: '100g', calories: 175, protein: 20, tag: 'protein' },
-  { id: 'soya-40', name: 'Soya Chunks (dry wt.)', serving: '40g boiled', calories: 140, protein: 21, tag: 'protein' },
-  { id: 'greek-yogurt', name: 'Greek Yogurt / Hung Curd', serving: '150g', calories: 120, protein: 14, tag: 'protein' },
-  { id: 'bhakri-half', name: '½ Bhakri (light ghee)', serving: 'half piece', calories: 125, protein: 3, tag: 'gujarati' },
-  { id: 'bhakri-full', name: '1 Whole Bhakri', serving: '1 piece', calories: 255, protein: 6, tag: 'gujarati' },
-  { id: 'paratha', name: '1 Plain Paratha (oil/ghee)', serving: '1 piece', calories: 230, protein: 4, tag: 'gujarati' },
-  { id: 'gathiya', name: 'Gathiya (fried)', serving: '30g small bowl', calories: 165, protein: 3, tag: 'extra' },
-  { id: 'milk-cup', name: 'Toned Milk', serving: '1 cup (200ml)', calories: 120, protein: 6, tag: 'gujarati' },
-  { id: 'rotli', name: 'Phulka Rotli (light ghee)', serving: '1 small', calories: 95, protein: 3, tag: 'gujarati' },
-  { id: 'dal-katori', name: 'Dal / Kathol (Mag, Chana)', serving: '1 katori cooked', calories: 170, protein: 10, tag: 'gujarati' },
-  { id: 'sabji', name: 'Gujarati Sabji (normal oil)', serving: '1 katori', calories: 160, protein: 2, tag: 'gujarati' },
-  { id: 'chaas', name: 'Jeera Chaas (no sugar)', serving: '1 glass (250ml)', calories: 45, protein: 3, tag: 'gujarati' },
-  { id: 'roasted-chana', name: 'Roasted Chana (Dalia)', serving: '30g', calories: 110, protein: 6, tag: 'gujarati' },
-  { id: 'fruit', name: 'Apple / Guava / Banana', serving: '1 medium', calories: 85, protein: 1, tag: 'fruit' },
-  { id: 'oil-tsp', name: 'Oil / Ghee (extra)', serving: '1 tsp', calories: 45, protein: 0, tag: 'extra' },
-];
-
-export const DIET_RULES = [
-  { id: 'no-sugar-drinks', label: 'Zero sugar in chai, dal, kadhi & chaas' },
-  { id: 'measured-oil', label: 'Measured cooking oil & light ghee on rotli' },
-  { id: 'no-farsan', label: 'Skipped farsan, biscuits & fried snacks' },
-  { id: 'sleep-7', label: 'Slept 7–8 hours last night' },
-];
-
 export const ROADMAP_PHASES: PhaseInfo[] = [
   {
     id: 'phase1',
@@ -1072,19 +982,17 @@ export const ROADMAP_PHASES: PhaseInfo[] = [
     weightRange: '93 → 84.5 kg',
     bodyFat: '~18–19%',
     timeline: 'Weeks 1–12 (Jan–Mar)',
-    calories: '2,050–2,150 kcal',
     targetWeightEnd: 84.5,
-    description: 'Build gym strength, lock in 10k steps & Gujarati protein habits. Waist drops ~3 inches.',
+    description: 'Lock in daily 10k steps, 6:30–7:30 gym habit, and progressive strength.',
   },
   {
     id: 'break',
-    title: 'Mini Diet Break',
+    title: 'Recovery & Reset Week',
     weightRange: 'Hold ~84.5 kg',
     bodyFat: '~18%',
     timeline: 'Weeks 13–14 (Early Apr)',
-    calories: '~2,600 kcal',
     targetWeightEnd: 84.5,
-    description: 'Eat at maintenance for 1–2 weeks to restore hormones, sleep, mood & gym lifts.',
+    description: 'Ease intensity slightly for 1–2 weeks to refresh joints, sleep, and energy.',
   },
   {
     id: 'phase2',
@@ -1092,9 +1000,8 @@ export const ROADMAP_PHASES: PhaseInfo[] = [
     weightRange: '84.5 → 79.5 kg',
     bodyFat: '~14–15%',
     timeline: 'Weeks 15–22 (Apr–Jun)',
-    calories: '1,950–2,050 kcal',
     targetWeightEnd: 79.5,
-    description: 'Flat stomach, crisp upper-ab outline, strong upright posture & V-taper shoulders.',
+    description: 'Flat stomach, strong posture, and steady PRs across all main lifts.',
   },
   {
     id: 'phase3',
@@ -1102,8 +1009,7 @@ export const ROADMAP_PHASES: PhaseInfo[] = [
     weightRange: '79.5 → 76.5 kg',
     bodyFat: '~10–12%',
     timeline: 'Weeks 23–34 (Jun–Sep)',
-    calories: '1,850–1,950 kcal',
     targetWeightEnd: 76.5,
-    description: 'Full visible 6-pack separation & vascularity while holding weighted-ab strength.',
+    description: 'Peak conditioning, daily active burn consistency, and visible abs.',
   },
 ];

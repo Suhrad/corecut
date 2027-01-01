@@ -1,7 +1,7 @@
 import type { DayKey } from '../data/program';
-import type { MealSlot } from './foodEstimator';
 
 export const START_DATE = '2027-01-01';
+const STRIDE_METERS = 0.76; // 6'0" (183 cm) * 0.415
 
 export interface SetLog {
   weight: number;
@@ -16,34 +16,16 @@ export interface CardioLog {
   done: boolean;
 }
 
-export interface FoodLogEntry {
-  id: string;
-  name: string;
-  slot: MealSlot;
-  time: string;
-  calories: number;
-  protein: number;
-  carbs: number;
-  fat: number;
-  baseCalories?: number;
-  baseProtein?: number;
-  baseCarbs?: number;
-  baseFat?: number;
-  qtyMultiplier?: number;
-  photoThumb?: string;
-  serving?: string;
-  source?: 'ai' | 'local' | 'manual' | 'plan' | 'recent';
-}
-
 export interface DailyLog {
   date: string;
   steps: number;
+  distanceKmOverride?: number;
+  activeMinOverride?: number;
+  caloriesBurnedOverride?: number;
   stepsUpdatedAt?: string;
   waterMl: number;
   postureDone: boolean;
   checkedPostureIds: string[];
-  foods: FoodLogEntry[];
-  checkedRules: string[];
   workoutSets: Record<string, SetLog[]>;
   cardio?: CardioLog;
   sleepHours?: number;
@@ -64,10 +46,9 @@ export interface UserGoals {
   startWeight: number;
   targetWeight: number;
   stepsGoal: number;
-  caloriesGoal: number;
-  proteinGoal: number;
-  carbsGoal: number;
-  fatGoal: number;
+  burnGoalKcal: number;
+  activeMinGoal: number;
+  distanceGoalKm: number;
   waterMlGoal: number;
   sleepGoal: number;
 }
@@ -80,8 +61,8 @@ export interface AppState {
   waistHistory: WaistEntry[];
 }
 
-const STORAGE_KEY = 'corecut_app_state_v3';
-const LEGACY_KEYS = ['corecut_app_state_v2', 'corecut_app_state_v1'];
+const STORAGE_KEY = 'corecut_fitness_v4';
+const LEGACY_KEYS = ['corecut_app_state_v3', 'corecut_app_state_v2', 'corecut_app_state_v1'];
 
 export function getLocalDateStr(date = new Date()): string {
   const y = date.getFullYear();
@@ -129,8 +110,6 @@ export function createEmptyDailyLog(date: string): DailyLog {
     waterMl: 0,
     postureDone: false,
     checkedPostureIds: [],
-    foods: [],
-    checkedRules: [],
     workoutSets: {},
   };
 }
@@ -139,16 +118,15 @@ export function getDefaultState(): AppState {
   const today = getLocalDateStr();
   const startDate = today >= START_DATE ? START_DATE : today;
   return {
-    version: 3,
+    version: 4,
     goals: {
       startDate,
       startWeight: 93,
       targetWeight: 77,
       stepsGoal: 10000,
-      caloriesGoal: 2135,
-      proteinGoal: 155,
-      carbsGoal: 220,
-      fatGoal: 65,
+      burnGoalKcal: 750,
+      activeMinGoal: 90,
+      distanceGoalKm: 7.5,
       waterMlGoal: 3500,
       sleepGoal: 7.5,
     },
@@ -165,33 +143,10 @@ function migrateLegacy(raw: string): AppState | null {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     if (!parsed || typeof parsed !== 'object' || !parsed.days || !parsed.goals) return null;
     const def = getDefaultState();
+    const oldGoals = parsed.goals as Partial<UserGoals>;
     const oldDays = parsed.days as Record<string, Record<string, unknown>>;
     const newDays: Record<string, DailyLog> = {};
     for (const [date, d] of Object.entries(oldDays)) {
-      const customFoods = Array.isArray(d.customFoods)
-        ? (d.customFoods as Record<string, unknown>[])
-        : [];
-      const existingFoods = Array.isArray(d.foods) ? (d.foods as FoodLogEntry[]) : [];
-      const migratedFoods: FoodLogEntry[] = [
-        ...existingFoods,
-        ...customFoods.map((cf, i) => ({
-          id: String(cf.id || `m-${date}-${i}`),
-          name: String(cf.name || 'Food'),
-          slot: (cf.slot as MealSlot) || 'Snack',
-          time: String(cf.time || ''),
-          calories: Number(cf.calories) || 0,
-          protein: Number(cf.protein) || 0,
-          carbs: Number(cf.carbs) || 0,
-          fat: Number(cf.fat) || 0,
-          baseCalories: Number(cf.calories) || 0,
-          baseProtein: Number(cf.protein) || 0,
-          baseCarbs: Number(cf.carbs) || 0,
-          baseFat: Number(cf.fat) || 0,
-          qtyMultiplier: 1,
-          photoThumb: typeof cf.photoThumb === 'string' ? cf.photoThumb : undefined,
-          source: (cf.source as FoodLogEntry['source']) || 'manual',
-        })),
-      ];
       newDays[date] = {
         date,
         steps: Number(d.steps) || 0,
@@ -199,16 +154,21 @@ function migrateLegacy(raw: string): AppState | null {
         waterMl: Number(d.waterMl) || 0,
         postureDone: Boolean(d.postureDone),
         checkedPostureIds: Array.isArray(d.checkedPostureIds) ? (d.checkedPostureIds as string[]) : [],
-        foods: migratedFoods,
-        checkedRules: Array.isArray(d.checkedRules) ? (d.checkedRules as string[]) : [],
         workoutSets: (d.workoutSets as Record<string, SetLog[]>) || {},
         cardio: d.cardio as CardioLog | undefined,
         sleepHours: typeof d.sleepHours === 'number' ? d.sleepHours : undefined,
       };
     }
     return {
-      version: 3,
-      goals: { ...def.goals, ...(parsed.goals as Partial<UserGoals>) },
+      version: 4,
+      goals: {
+        ...def.goals,
+        startDate: oldGoals.startDate || def.goals.startDate,
+        startWeight: Number(oldGoals.startWeight) || def.goals.startWeight,
+        targetWeight: Number(oldGoals.targetWeight) || def.goals.targetWeight,
+        stepsGoal: Number(oldGoals.stepsGoal) || def.goals.stepsGoal,
+        waterMlGoal: Number(oldGoals.waterMlGoal) || def.goals.waterMlGoal,
+      },
       days: newDays,
       weightHistory: Array.isArray(parsed.weightHistory) ? (parsed.weightHistory as WeightEntry[]) : def.weightHistory,
       waistHistory: Array.isArray(parsed.waistHistory) ? (parsed.waistHistory as WaistEntry[]) : [],
@@ -234,8 +194,8 @@ export function loadState(): AppState {
     for (const k of LEGACY_KEYS) {
       const old = localStorage.getItem(k);
       if (old) {
-        const migrated = migrateLegacy(old);
-        if (migrated) return migrated;
+        const m = migrateLegacy(old);
+        if (m) return m;
       }
     }
     return getDefaultState();
@@ -248,44 +208,82 @@ export function saveState(state: AppState): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
-    // ignore storage quota errors
+    // ignore storage errors
   }
 }
 
 export function getDailyLog(state: AppState, date: string): DailyLog {
-  const existing = state.days[date];
-  if (!existing) return createEmptyDailyLog(date);
-  return { ...existing, foods: Array.isArray(existing.foods) ? existing.foods : [] };
+  return state.days[date] ?? createEmptyDailyLog(date);
 }
 
-export function calcMacros(foods: FoodLogEntry[]) {
-  return foods.reduce(
-    (acc, f) => ({
-      calories: acc.calories + (Number(f.calories) || 0),
-      protein: acc.protein + (Number(f.protein) || 0),
-      carbs: acc.carbs + (Number(f.carbs) || 0),
-      fat: acc.fat + (Number(f.fat) || 0),
-    }),
-    { calories: 0, protein: 0, carbs: 0, fat: 0 }
+export interface DayActivityStats {
+  steps: number;
+  distanceKm: number;
+  walkKcal: number;
+  gymKcal: number;
+  inclineBonusKcal: number;
+  totalBurnKcal: number;
+  activeMin: number;
+  completedSets: number;
+  isManualDistance: boolean;
+  isManualBurn: boolean;
+  isManualActiveMin: boolean;
+}
+
+// Evidence-based conservative active-burn calculations for a 6'0" lifter
+export function computeDayActivity(log: DailyLog, bodyWeightKg: number): DayActivityStats {
+  const steps = Math.max(0, log.steps || 0);
+  const autoDistanceKm = (steps * STRIDE_METERS) / 1000;
+  const distanceKm =
+    typeof log.distanceKmOverride === 'number' && log.distanceKmOverride > 0
+      ? log.distanceKmOverride
+      : autoDistanceKm;
+
+  // Net active walking kcal ≈ 0.75 kcal / kg / km (avoids double-counting resting BMR)
+  const walkKcal = Math.round(distanceKm * bodyWeightKg * 0.75);
+
+  const completedSets = Object.values(log.workoutSets || {}).reduce(
+    (sum, sets) => sum + sets.filter((s) => s.done).length,
+    0
   );
-}
+  // Conservative strength net burn (~13 kcal per completed hard set including rest periods)
+  const gymKcal = Math.round(completedSets * 13);
 
-export function getRecentFoods(state: AppState, limit = 12): FoodLogEntry[] {
-  const seen = new Set<string>();
-  const out: FoodLogEntry[] = [];
-  const dates = Object.keys(state.days).sort().reverse();
-  for (const d of dates) {
-    const list = state.days[d]?.foods || [];
-    for (let i = list.length - 1; i >= 0; i--) {
-      const f = list[i];
-      const key = f.name.trim().toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(f);
-      if (out.length >= limit) return out;
-    }
-  }
-  return out;
+  // Modest incline bonus when treadmill cardio is completed (>1% grade)
+  const inclineBonusKcal =
+    log.cardio?.done && log.cardio.minutes > 0
+      ? Math.round(log.cardio.minutes * Math.max(0, log.cardio.incline - 1) * 0.85)
+      : 0;
+
+  const autoBurnKcal = walkKcal + gymKcal + inclineBonusKcal;
+  const totalBurnKcal =
+    typeof log.caloriesBurnedOverride === 'number' && log.caloriesBurnedOverride > 0
+      ? Math.round(log.caloriesBurnedOverride)
+      : autoBurnKcal;
+
+  // Estimated active time: ~100 steps/min walking + ~2.5 min per strength set + incline extra
+  const walkMin = Math.round(steps / 100);
+  const liftMin = Math.round(completedSets * 2.5);
+  const postureMin = log.postureDone ? 8 : Math.round((log.checkedPostureIds.length / 5) * 8);
+  const autoActiveMin = walkMin + liftMin + postureMin;
+  const activeMin =
+    typeof log.activeMinOverride === 'number' && log.activeMinOverride > 0
+      ? Math.round(log.activeMinOverride)
+      : autoActiveMin;
+
+  return {
+    steps,
+    distanceKm: Math.round(distanceKm * 100) / 100,
+    walkKcal,
+    gymKcal,
+    inclineBonusKcal,
+    totalBurnKcal,
+    activeMin,
+    completedSets,
+    isManualDistance: typeof log.distanceKmOverride === 'number' && log.distanceKmOverride > 0,
+    isManualBurn: typeof log.caloriesBurnedOverride === 'number' && log.caloriesBurnedOverride > 0,
+    isManualActiveMin: typeof log.activeMinOverride === 'number' && log.activeMinOverride > 0,
+  };
 }
 
 export function getPreviousSetsForExercise(
@@ -364,11 +362,7 @@ export function getJourneyDays(
   for (let i = count - 1; i >= 0; i--) {
     const d = addDays(endDate, -i);
     if (d < start) continue;
-    out.push({
-      date: d,
-      label: formatShortDate(d),
-      log: getDailyLog(state, d),
-    });
+    out.push({ date: d, label: formatShortDate(d), log: getDailyLog(state, d) });
   }
   return out;
 }

@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Calendar,
+  Activity,
   Dumbbell,
-  Utensils,
   BarChart3,
   Settings,
   ChevronLeft,
@@ -11,22 +10,17 @@ import {
   Flame,
   Droplets,
   Check,
-  Plus,
   Trophy,
-  Sparkles,
   Moon,
   ChevronDown,
   ArrowUpRight,
-  Sunrise,
-  Sun,
-  Zap,
-  Camera,
+  Route,
+  Timer,
+  Footprints,
 } from 'lucide-react';
 import {
   DAY_ORDER,
   DAY_PLAN,
-  DIET_RULES,
-  MEAL_TEMPLATES,
   POSTURE_MOVES,
   ROADMAP_PHASES,
   type DayKey,
@@ -35,8 +29,8 @@ import {
 import {
   addDays,
   attachDialogLightDismissFallback,
-  calcMacros,
   clearIncomingUrlParams,
+  computeDayActivity,
   computeExercisePRs,
   createEmptyDailyLog,
   daysBetween,
@@ -50,7 +44,6 @@ import {
   getLatestWeight,
   getLocalDateStr,
   getPreviousSetsForExercise,
-  getRecentFoods,
   getStepStreak,
   loadState,
   parseIncomingStepsFromUrl,
@@ -58,43 +51,23 @@ import {
   saveState,
   type AppState,
   type DailyLog,
-  type FoodLogEntry,
   type SetLog,
   type UserGoals,
 } from './lib/storage';
-import type { MealSlot } from './lib/foodEstimator';
 import { TripleRings } from './components/TripleRings';
-import { CalorieArc } from './components/CalorieArc';
 import { WeightChart } from './components/WeightChart';
 import { BarChart } from './components/BarChart';
 import { ExerciseModal } from './components/ExerciseModal';
 import { RestTimer } from './components/RestTimer';
-import { StepsModal } from './components/StepsModal';
-import { SlotAddModal } from './components/SlotAddModal';
-import { EditFoodModal } from './components/EditFoodModal';
+import { ActivityModal } from './components/ActivityModal';
 import { SettingsModal } from './components/SettingsModal';
 import { LoginScreen } from './components/LoginScreen';
 
-type Tab = 'today' | 'train' | 'diet' | 'analytics';
-
-const SLOT_META: {
-  slot: MealSlot;
-  label: string;
-  short: string;
-  sqClass: string;
-  Icon: typeof Sunrise;
-  templateId: string;
-}[] = [
-  { slot: 'Breakfast', label: 'Breakfast', short: 'B', sqClass: 'sq-amber', Icon: Sunrise, templateId: 'breakfast' },
-  { slot: 'Lunch', label: 'Lunch', short: 'L', sqClass: 'sq-sky', Icon: Sun, templateId: 'lunch' },
-  { slot: 'Snack', label: 'Post-Gym / Snack', short: 'S', sqClass: 'sq-emerald', Icon: Zap, templateId: 'post-gym' },
-  { slot: 'Dinner', label: 'Dinner', short: 'D', sqClass: 'sq-violet', Icon: Moon, templateId: 'dinner' },
-];
+type Tab = 'today' | 'train' | 'analytics';
 
 const TAB_TITLES: Record<Tab, string> = {
   today: 'Today',
   train: 'Train',
-  diet: 'Diet',
   analytics: 'Analytics',
 };
 
@@ -112,27 +85,19 @@ function buildInitialSets(ex: ExerciseDef, prev: SetLog[] | null): SetLog[] {
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadState());
   const [authState, setAuthState] = useState<{
-    checked: boolean;
     configured: boolean;
     authenticated: boolean;
     email?: string;
-  }>({ checked: false, configured: false, authenticated: true });
+  }>({ configured: false, authenticated: true });
   const [tab, setTab] = useState<Tab>('today');
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateStr());
   const [selectedDayKey, setSelectedDayKey] = useState<DayKey>(() => getDayKeyForDate());
   const [toast, setToast] = useState<string | null>(null);
 
   // Modals
-  const [stepsModalOpen, setStepsModalOpen] = useState(false);
+  const [activityModalOpen, setActivityModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activeExercise, setActiveExercise] = useState<ExerciseDef | null>(null);
-  const [slotSheet, setSlotSheet] = useState<{
-    open: boolean;
-    slot: MealSlot;
-    tab: 'ai' | 'recent' | 'plan' | 'manual';
-  }>({ open: false, slot: 'Breakfast', tab: 'ai' });
-  const [editingFood, setEditingFood] = useState<FoodLogEntry | null>(null);
-
   const resetDialogRef = useRef<HTMLDialogElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -149,7 +114,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), 2500);
+    const t = window.setTimeout(() => setToast(null), 2400);
     return () => window.clearTimeout(t);
   }, [toast]);
 
@@ -165,14 +130,13 @@ export default function App() {
       .then((d: { configured?: boolean; authenticated?: boolean; email?: string }) => {
         if (!active) return;
         setAuthState({
-          checked: true,
           configured: Boolean(d.configured),
           authenticated: d.configured ? Boolean(d.authenticated) : true,
           email: d.email,
         });
       })
       .catch(() => {
-        if (active) setAuthState({ checked: true, configured: false, authenticated: true });
+        if (active) setAuthState({ configured: false, authenticated: true });
       });
     return () => {
       active = false;
@@ -188,7 +152,7 @@ export default function App() {
     setAuthState((prev) => ({ ...prev, authenticated: false, email: undefined }));
   };
 
-  // Handle ?steps=XXXX URL quick-sync
+  // Auto-import ?steps=XXXX URL quick-sync
   useEffect(() => {
     const incoming = parseIncomingStepsFromUrl();
     if (incoming !== null) {
@@ -206,7 +170,7 @@ export default function App() {
     }
   }, []);
 
-  // Rest timer tick
+  // Rest timer countdown
   useEffect(() => {
     if (!timer || !timer.running) return;
     const id = window.setInterval(() => {
@@ -229,6 +193,13 @@ export default function App() {
   const currentLog = getDailyLog(state, selectedDate);
   const currentPlan = DAY_PLAN[selectedDayKey];
   const dayNumber = daysBetween(state.goals.startDate, selectedDate) + 1;
+  const latestWeight = getLatestWeight(state);
+  const latestWaist = getLatestWaist(state);
+
+  const activity = useMemo(
+    () => computeDayActivity(currentLog, latestWeight),
+    [currentLog, latestWeight]
+  );
 
   const updateDay = (date: string, updater: (log: DailyLog) => DailyLog) => {
     setState((prev) => {
@@ -245,10 +216,32 @@ export default function App() {
     setSelectedDayKey(getDayKeyForDate(new Date(y, m - 1, d)));
   };
 
-  const handleSaveSteps = (steps: number) => {
+  const saveActivity = (payload: {
+    steps: number;
+    distanceKmOverride?: number;
+    activeMinOverride?: number;
+    caloriesBurnedOverride?: number;
+  }) => {
     const timeStr = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
-    updateDay(selectedDate, (log) => ({ ...log, steps, stepsUpdatedAt: timeStr }));
-    setToast(`Saved ${steps.toLocaleString('en-IN')} steps`);
+    updateDay(selectedDate, (log) => ({
+      ...log,
+      steps: payload.steps,
+      distanceKmOverride: payload.distanceKmOverride,
+      activeMinOverride: payload.activeMinOverride,
+      caloriesBurnedOverride: payload.caloriesBurnedOverride,
+      stepsUpdatedAt: timeStr,
+    }));
+    setToast(`Saved ${payload.steps.toLocaleString('en-IN')} steps`);
+  };
+
+  const quickAddSteps = (delta: number) => {
+    const timeStr = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    updateDay(selectedDate, (log) => ({
+      ...log,
+      steps: Math.max(0, log.steps + delta),
+      stepsUpdatedAt: timeStr,
+    }));
+    setToast(`+${delta.toLocaleString('en-IN')} steps`);
   };
 
   const adjustWater = (deltaMl: number) => {
@@ -258,66 +251,7 @@ export default function App() {
     }));
   };
 
-  // Food diary CRUD
-  const addFoodEntries = (entries: FoodLogEntry[]) => {
-    if (entries.length === 0) return;
-    updateDay(selectedDate, (log) => ({ ...log, foods: [...log.foods, ...entries] }));
-    setToast(
-      entries.length === 1
-        ? `Added ${entries[0].name}`
-        : `Added ${entries.length} items to ${entries[0].slot}`
-    );
-  };
-
-  const updateFoodEntry = (updated: FoodLogEntry) => {
-    updateDay(selectedDate, (log) => ({
-      ...log,
-      foods: log.foods.map((f) => (f.id === updated.id ? updated : f)),
-    }));
-    setToast('Item updated');
-  };
-
-  const deleteFoodEntry = (id: string) => {
-    updateDay(selectedDate, (log) => ({
-      ...log,
-      foods: log.foods.filter((f) => f.id !== id),
-    }));
-    setToast('Removed item');
-  };
-
-  const quickLogSuggested = (slot: MealSlot, templateId: string) => {
-    const tpl = MEAL_TEMPLATES.find((m) => m.id === templateId);
-    if (!tpl) return;
-    const time = new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
-    const entry: FoodLogEntry = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name: tpl.name,
-      slot,
-      time,
-      calories: tpl.calories,
-      protein: tpl.protein,
-      carbs: Math.round((tpl.calories * 0.44) / 4),
-      fat: Math.round((tpl.calories * 0.25) / 9),
-      baseCalories: tpl.calories,
-      baseProtein: tpl.protein,
-      baseCarbs: Math.round((tpl.calories * 0.44) / 4),
-      baseFat: Math.round((tpl.calories * 0.25) / 9),
-      qtyMultiplier: 1,
-      source: 'plan',
-    };
-    addFoodEntries([entry]);
-  };
-
-  const toggleDietRule = (id: string) => {
-    updateDay(selectedDate, (log) => {
-      const s = new Set(log.checkedRules);
-      if (s.has(id)) s.delete(id);
-      else s.add(id);
-      return { ...log, checkedRules: Array.from(s) };
-    });
-  };
-
-  // Workout
+  // Workout helpers
   const getSets = (ex: ExerciseDef): SetLog[] => {
     const existing = currentLog.workoutSets[ex.id];
     if (existing && existing.length === ex.sets) return existing;
@@ -396,11 +330,9 @@ export default function App() {
     setState((prev) => ({ ...prev, goals: { ...prev.goals, ...next } }));
   };
 
-  // Computed metrics
-  const macros = useMemo(() => calcMacros(currentLog.foods), [currentLog.foods]);
-  const recentFoods = useMemo(() => getRecentFoods(state, 12), [state]);
-  const stepsPct = Math.round((currentLog.steps / Math.max(state.goals.stepsGoal, 1)) * 100);
-  const proteinPct = Math.round((macros.protein / Math.max(state.goals.proteinGoal, 1)) * 100);
+  const stepsPct = Math.round((activity.steps / Math.max(state.goals.stepsGoal, 1)) * 100);
+  const burnPct = Math.round((activity.totalBurnKcal / Math.max(state.goals.burnGoalKcal, 1)) * 100);
+  const activeMinPct = Math.round((activity.activeMin / Math.max(state.goals.activeMinGoal, 1)) * 100);
 
   const workoutCompletion = useMemo(() => {
     const totalSets = currentPlan.exercises.reduce((s, e) => s + e.sets, 0);
@@ -417,33 +349,40 @@ export default function App() {
   const journeyDays = useMemo(() => getJourneyDays(state, todayStr, 14), [state, todayStr]);
   const prs = useMemo(() => computeExercisePRs(state), [state]);
   const stepStreak = useMemo(() => getStepStreak(state, todayStr), [state, todayStr]);
-  const latestWeight = getLatestWeight(state);
-  const latestWaist = getLatestWaist(state);
   const totalToLose = Math.max(0.5, state.goals.startWeight - state.goals.targetWeight);
   const weightLost = Math.round((state.goals.startWeight - latestWeight) * 10) / 10;
   const journeyPct = Math.min(100, Math.max(0, Math.round((weightLost / totalToLose) * 100)));
 
   const analyticsStats = useMemo(() => {
-    const days = journeyDays;
-    const avgSteps = Math.round(days.reduce((s, d) => s + d.log.steps, 0) / Math.max(days.length, 1));
-    const avgPro = Math.round(
-      days.reduce((s, d) => s + calcMacros(d.log.foods).protein, 0) / Math.max(days.length, 1)
-    );
-    const avgCal = Math.round(
-      days.reduce((s, d) => s + calcMacros(d.log.foods).calories, 0) / Math.max(days.length, 1)
-    );
-    const workoutsHit = days.filter(
-      (d) =>
-        Object.values(d.log.workoutSets).some((sets) => sets.some((x) => x.done)) ||
-        Boolean(d.log.cardio?.done)
-    ).length;
-    const stepDaysHit = days.filter((d) => d.log.steps >= state.goals.stepsGoal).length;
-    const proDaysHit = days.filter(
-      (d) => calcMacros(d.log.foods).protein >= state.goals.proteinGoal * 0.85
-    ).length;
-    const waterDaysHit = days.filter((d) => d.log.waterMl >= state.goals.waterMlGoal * 0.8).length;
-    return { avgSteps, avgPro, avgCal, workoutsHit, stepDaysHit, proDaysHit, waterDaysHit, count: days.length };
-  }, [journeyDays, state.goals]);
+    const computed = journeyDays.map((d) => ({
+      ...d,
+      act: computeDayActivity(d.log, latestWeight),
+    }));
+    const n = Math.max(computed.length, 1);
+    const totalBurn = computed.reduce((s, d) => s + d.act.totalBurnKcal, 0);
+    const totalKm = Math.round(computed.reduce((s, d) => s + d.act.distanceKm, 0) * 10) / 10;
+    const totalMin = computed.reduce((s, d) => s + d.act.activeMin, 0);
+    const totalSteps = computed.reduce((s, d) => s + d.act.steps, 0);
+    const avgBurn = Math.round(totalBurn / n);
+    const avgSteps = Math.round(totalSteps / n);
+    const workoutsHit = computed.filter((d) => d.act.completedSets > 0 || Boolean(d.log.cardio?.done)).length;
+    const stepDaysHit = computed.filter((d) => d.act.steps >= state.goals.stepsGoal).length;
+    const burnDaysHit = computed.filter((d) => d.act.totalBurnKcal >= state.goals.burnGoalKcal).length;
+    const activeDaysHit = computed.filter((d) => d.act.activeMin >= state.goals.activeMinGoal).length;
+    return {
+      computed,
+      count: computed.length,
+      totalBurn,
+      totalKm,
+      totalMin,
+      avgBurn,
+      avgSteps,
+      workoutsHit,
+      stepDaysHit,
+      burnDaysHit,
+      activeDaysHit,
+    };
+  }, [journeyDays, latestWeight, state.goals]);
 
   const allExercisesMap = useMemo(() => {
     const m: Record<string, ExerciseDef> = {};
@@ -456,21 +395,12 @@ export default function App() {
   const leadImage =
     currentPlan.exercises[0]?.image || currentPlan.cardio?.image || '/images/posture-flow.jpg';
 
-  const defaultSlotForNow = (): MealSlot => {
-    const h = new Date().getHours();
-    if (h < 11) return 'Breakfast';
-    if (h < 16) return 'Lunch';
-    if (h < 19) return 'Snack';
-    return 'Dinner';
-  };
-
-  // Backup / Reset
   const handleExport = () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `corecut-backup-${todayStr}.json`;
+    a.download = `corecut-fitness-${todayStr}.json`;
     a.click();
     URL.revokeObjectURL(url);
     setToast('Backup exported');
@@ -510,7 +440,7 @@ export default function App() {
     return (
       <LoginScreen
         onSuccess={(email) =>
-          setAuthState({ checked: true, configured: true, authenticated: true, email })
+          setAuthState({ configured: true, authenticated: true, email })
         }
       />
     );
@@ -580,16 +510,16 @@ export default function App() {
         </button>
       </div>
 
-      {/* TAB 1: TODAY (Apple Fitness+ style rich visual summary!) */}
+      {/* TAB 1: TODAY (Pure Fitness, Burn, Distance, Active Time) */}
       {tab === 'today' && (
         <main className="stack">
-          {/* Triple Rings Activity Hero */}
-          <section className="card card-hero" aria-label="Daily activity rings">
+          {/* Triple Activity Rings Hero */}
+          <section className="card card-hero" aria-label="Daily fitness activity rings">
             <div className="rings-hero">
               <TripleRings
                 stepsPct={stepsPct}
-                proteinPct={proteinPct}
-                workoutPct={currentPlan.type === 'rest' ? 100 : workoutCompletion.pct}
+                proteinPct={activeMinPct}
+                workoutPct={burnPct}
               />
               <div className="ring-legend">
                 <div className="legend-item">
@@ -598,7 +528,7 @@ export default function App() {
                     Steps
                   </span>
                   <span className="legend-val tabular" style={{ color: 'var(--accent)' }}>
-                    {currentLog.steps.toLocaleString('en-IN')}
+                    {activity.steps.toLocaleString('en-IN')}
                     <span style={{ fontSize: '0.7rem', color: 'var(--text-soft)', fontWeight: 500 }}>
                       {' '}
                       / {(state.goals.stepsGoal / 1000).toFixed(0)}k
@@ -608,95 +538,143 @@ export default function App() {
                 <div className="legend-item">
                   <span className="legend-label">
                     <span className="legend-dot" style={{ background: '#38bdf8' }} />
-                    Protein
+                    Active Time
                   </span>
                   <span className="legend-val tabular" style={{ color: 'var(--sky)' }}>
-                    {macros.protein}g
+                    {activity.activeMin}
                     <span style={{ fontSize: '0.7rem', color: 'var(--text-soft)', fontWeight: 500 }}>
                       {' '}
-                      / {state.goals.proteinGoal}g
+                      / {state.goals.activeMinGoal} min
                     </span>
                   </span>
                 </div>
                 <div className="legend-item">
                   <span className="legend-label">
                     <span className="legend-dot" style={{ background: '#fb923c' }} />
-                    {currentPlan.type === 'rest' ? 'Rest Day' : 'Workout'}
+                    Burned
                   </span>
                   <span className="legend-val tabular" style={{ color: 'var(--amber)' }}>
-                    {currentPlan.type === 'rest' ? 'Active' : `${workoutCompletion.pct}%`}
+                    {activity.totalBurnKcal.toLocaleString('en-IN')}
+                    <span style={{ fontSize: '0.7rem', color: 'var(--text-soft)', fontWeight: 500 }}>
+                      {' '}
+                      / {state.goals.burnGoalKcal}
+                    </span>
                   </span>
                 </div>
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: '0.45rem', marginTop: '0.95rem' }}>
+            <div className="burn-breakdown tabular">
+              <div>
+                <div className="burn-chip-val" style={{ color: 'var(--accent)' }}>
+                  {activity.walkKcal}
+                </div>
+                <div className="burn-chip-lbl">Walk kcal</div>
+              </div>
+              <div>
+                <div className="burn-chip-val" style={{ color: 'var(--amber)' }}>
+                  {activity.gymKcal + activity.inclineBonusKcal}
+                </div>
+                <div className="burn-chip-lbl">Gym kcal</div>
+              </div>
+              <div>
+                <div className="burn-chip-val" style={{ color: 'var(--sky)' }}>
+                  {activity.distanceKm.toFixed(2)} km
+                </div>
+                <div className="burn-chip-lbl">Distance</div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: '0.45rem', marginTop: '0.9rem' }}>
               <button
                 type="button"
                 className="btn btn-white btn-sm"
                 style={{ flex: 1 }}
-                onClick={() => setStepsModalOpen(true)}
+                onClick={() => setActivityModalOpen(true)}
               >
-                <Watch size={14} /> Log Watch Steps
+                <Watch size={14} /> Log Watch Activity
               </button>
-              <button
-                type="button"
-                className="btn btn-soft btn-sm tabular"
-                onClick={() => handleSaveSteps(currentLog.steps + 500)}
-              >
+              <button type="button" className="btn btn-soft btn-sm tabular" onClick={() => quickAddSteps(500)}>
                 +500
               </button>
-              <button
-                type="button"
-                className="btn btn-soft btn-sm tabular"
-                onClick={() => handleSaveSteps(currentLog.steps + 1000)}
-              >
+              <button type="button" className="btn btn-soft btn-sm tabular" onClick={() => quickAddSteps(1000)}>
                 +1k
               </button>
             </div>
           </section>
 
-          {/* Visual Meals Snapshot Strip (4 slots, empty until logged!) */}
-          <section className="card">
-            <div className="card-head" style={{ marginBottom: '0.65rem' }}>
-              <div>
-                <h2 className="card-title">Today’s Food</h2>
-                <p className="card-sub tabular">
-                  {macros.calories.toLocaleString('en-IN')} / {state.goals.caloriesGoal} kcal ·{' '}
-                  {Math.max(0, state.goals.caloriesGoal - macros.calories)} left
-                </p>
+          {/* 4-Tile Core Fitness Snapshot */}
+          <section className="grid-2">
+            <div className="metric-tile">
+              <div className="metric-top">
+                <span>Calories Burned</span>
+                <Flame size={15} color="#fb923c" />
               </div>
-              <button
-                type="button"
-                className="btn btn-soft btn-sm"
-                onClick={() => setSlotSheet({ open: true, slot: defaultSlotForNow(), tab: 'ai' })}
-              >
-                <Camera size={13} /> Log
-              </button>
+              <div className="metric-num tabular" style={{ color: 'var(--amber)' }}>
+                {activity.totalBurnKcal.toLocaleString('en-IN')}
+                <span className="metric-unit">kcal</span>
+              </div>
+              <div className="track">
+                <div className="track-fill amber" style={{ width: `${Math.min(100, burnPct)}%` }} />
+              </div>
+              <div className="metric-foot tabular">
+                {activity.isManualBurn ? 'From Watch' : `Goal ${state.goals.burnGoalKcal} kcal`}
+              </div>
             </div>
-            <div className="grid-4">
-              {SLOT_META.map(({ slot, short, sqClass, Icon }) => {
-                const items = currentLog.foods.filter((f) => f.slot === slot);
-                const c = items.reduce((s, x) => s + x.calories, 0);
-                return (
-                  <button
-                    key={slot}
-                    type="button"
-                    className={`meal-snap-card ${items.length > 0 ? 'filled' : ''}`}
-                    onClick={() => setSlotSheet({ open: true, slot, tab: 'ai' })}
-                  >
-                    <div className={`squircle ${sqClass}`} style={{ inlineSize: 28, blockSize: 28, borderRadius: 8 }}>
-                      <Icon size={14} />
-                    </div>
-                    <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)' }}>
-                      {short}
-                    </div>
-                    <div className="tabular" style={{ fontSize: '0.72rem', fontWeight: 700, color: items.length ? 'var(--text)' : 'var(--text-soft)' }}>
-                      {items.length > 0 ? `${c}` : '+'}
-                    </div>
-                  </button>
-                );
-              })}
+
+            <div className="metric-tile">
+              <div className="metric-top">
+                <span>Distance</span>
+                <Route size={15} color="#34d399" />
+              </div>
+              <div className="metric-num tabular" style={{ color: 'var(--accent)' }}>
+                {activity.distanceKm.toFixed(2)}
+                <span className="metric-unit">km</span>
+              </div>
+              <div className="track">
+                <div
+                  className="track-fill"
+                  style={{ width: `${Math.min(100, (activity.distanceKm / Math.max(state.goals.distanceGoalKm, 1)) * 100)}%` }}
+                />
+              </div>
+              <div className="metric-foot tabular">
+                {activity.isManualDistance ? 'Watch GPS' : `Auto @ 6'0" stride`}
+              </div>
+            </div>
+
+            <div className="metric-tile">
+              <div className="metric-top">
+                <span>Active Time</span>
+                <Timer size={15} color="#38bdf8" />
+              </div>
+              <div className="metric-num tabular" style={{ color: 'var(--sky)' }}>
+                {activity.activeMin}
+                <span className="metric-unit">min</span>
+              </div>
+              <div className="track">
+                <div className="track-fill sky" style={{ width: `${Math.min(100, activeMinPct)}%` }} />
+              </div>
+              <div className="metric-foot tabular">
+                {activity.isManualActiveMin ? 'From Watch' : `Walk + ${activity.completedSets} sets`}
+              </div>
+            </div>
+
+            <div className="metric-tile">
+              <div className="metric-top">
+                <span>Steps</span>
+                <Footprints size={15} color="#a78bfa" />
+              </div>
+              <div className="metric-num tabular" style={{ color: 'var(--violet)' }}>
+                {activity.steps.toLocaleString('en-IN')}
+              </div>
+              <div className="track">
+                <div className="track-fill violet" style={{ width: `${Math.min(100, stepsPct)}%` }} />
+              </div>
+              <div className="metric-foot tabular">
+                {activity.steps >= state.goals.stepsGoal
+                  ? 'Goal hit!'
+                  : `${(state.goals.stepsGoal - activity.steps).toLocaleString('en-IN')} remaining`}
+              </div>
             </div>
           </section>
 
@@ -729,7 +707,7 @@ export default function App() {
             </button>
           </section>
 
-          {/* Visual Segmented Hydration + Sleep */}
+          {/* Hydration & Sleep Recovery */}
           <section className="card">
             <div className="card-head" style={{ marginBottom: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
@@ -754,9 +732,8 @@ export default function App() {
             </div>
             <div className="water-segments" aria-hidden="true">
               {Array.from({ length: 7 }, (_, i) => {
-                const segStart = i * (state.goals.waterMlGoal / 7);
                 const segSize = state.goals.waterMlGoal / 7;
-                const fill = Math.max(0, Math.min(100, ((currentLog.waterMl - segStart) / segSize) * 100));
+                const fill = Math.max(0, Math.min(100, ((currentLog.waterMl - i * segSize) / segSize) * 100));
                 return (
                   <div key={i} className="water-seg">
                     <div className="water-seg-fill" style={{ width: `${fill}%` }} />
@@ -798,7 +775,7 @@ export default function App() {
             </div>
           </section>
 
-          {/* Compact Collapsible Posture Reset */}
+          {/* Daily 8-Min Posture Reset */}
           <details className="clean-acc">
             <summary>
               <span>
@@ -869,8 +846,8 @@ export default function App() {
                 <p className="card-sub">{currentPlan.subtitle}</p>
               </div>
               {currentPlan.type !== 'rest' && (
-                <span className="chip chip-emerald tabular">
-                  {workoutCompletion.done}/{workoutCompletion.total}
+                <span className="chip chip-amber tabular">
+                  ~{activity.gymKcal + activity.inclineBonusKcal} kcal
                 </span>
               )}
             </div>
@@ -899,7 +876,7 @@ export default function App() {
                       formSteps: [
                         `Incline: ${currentPlan.cardio!.defaultIncline}%`,
                         `Speed: ${currentPlan.cardio!.defaultSpeed} km/h`,
-                        'Keep hands off handrails for posture & calorie burn.',
+                        'Keep hands off handrails for posture & extra burn.',
                       ],
                     })
                   }
@@ -1096,188 +1073,14 @@ export default function App() {
                 Morning Walk Only
               </h2>
               <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                No gym, no dead hangs, no dips, no exercises. Enjoy your easy morning walk (7,000+ steps), drink 3.5 L water, prep paneer/soya, and sleep 7–8+ hours.
+                No gym, no dead hangs, no dips, no exercises. Enjoy your easy morning walk (7,000+ steps), drink 3.5 L water, and get 7–8+ hours of sleep.
               </p>
             </section>
           )}
         </main>
       )}
 
-      {/* TAB 3: DIET (MacroFactor + Cal AI + HealthifyMe Empty Diary!) */}
-      {tab === 'diet' && (
-        <main className="stack">
-          {/* Calorie Arc & P/C/F Bars Hero */}
-          <section className="card card-hero">
-            <CalorieArc eaten={macros.calories} goal={state.goals.caloriesGoal} />
-            <div style={{ textAlign: 'center', fontSize: '0.72rem', color: 'var(--text-soft)', marginBottom: '0.85rem' }} className="tabular">
-              {macros.calories.toLocaleString('en-IN')} eaten · {state.goals.caloriesGoal.toLocaleString('en-IN')} target
-            </div>
-            <div className="grid-3">
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', marginBottom: 4 }}>
-                  <span style={{ color: 'var(--sky)', fontWeight: 700 }}>Protein</span>
-                  <span className="tabular" style={{ color: 'var(--text-muted)' }}>
-                    {macros.protein}/{state.goals.proteinGoal}g
-                  </span>
-                </div>
-                <div className="track">
-                  <div className="track-fill sky" style={{ width: `${Math.min(100, proteinPct)}%` }} />
-                </div>
-              </div>
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', marginBottom: 4 }}>
-                  <span style={{ color: 'var(--amber)', fontWeight: 700 }}>Carbs</span>
-                  <span className="tabular" style={{ color: 'var(--text-muted)' }}>
-                    {macros.carbs}/{state.goals.carbsGoal}g
-                  </span>
-                </div>
-                <div className="track">
-                  <div
-                    className="track-fill amber"
-                    style={{ width: `${Math.min(100, (macros.carbs / Math.max(state.goals.carbsGoal, 1)) * 100)}%` }}
-                  />
-                </div>
-              </div>
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', marginBottom: 4 }}>
-                  <span style={{ color: 'var(--violet)', fontWeight: 700 }}>Fat</span>
-                  <span className="tabular" style={{ color: 'var(--text-muted)' }}>
-                    {macros.fat}/{state.goals.fatGoal}g
-                  </span>
-                </div>
-                <div className="track">
-                  <div
-                    className="track-fill violet"
-                    style={{ width: `${Math.min(100, (macros.fat / Math.max(state.goals.fatGoal, 1)) * 100)}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* Sleek Unified Quick AI / Photo Bar */}
-          <button
-            type="button"
-            className="ai-quick-bar"
-            onClick={() => setSlotSheet({ open: true, slot: defaultSlotForNow(), tab: 'ai' })}
-          >
-            <div className="squircle sq-emerald" style={{ inlineSize: 36, blockSize: 36 }}>
-              <Sparkles size={17} />
-            </div>
-            <div style={{ flex: 1, minInlineSize: 0 }}>
-              <div style={{ fontSize: '0.88rem', fontWeight: 600 }}>Describe or snap your meal</div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-soft)' }}>
-                Auto-picks slot, time &amp; editable Gujarati items
-              </div>
-            </div>
-            <Camera size={18} color="#a1a8b8" />
-          </button>
-
-          {/* 4 Clean Empty-by-Default Meal Slots */}
-          {SLOT_META.map(({ slot, label, sqClass, Icon, templateId }) => {
-            const items = currentLog.foods.filter((f) => f.slot === slot);
-            const slotTotals = calcMacros(items);
-            return (
-              <section key={slot} className="slot-card">
-                <div className="slot-head">
-                  <div className="slot-left">
-                    <div className={`squircle ${sqClass}`}>
-                      <Icon size={17} />
-                    </div>
-                    <div>
-                      <h2 className="slot-title">{label}</h2>
-                      <p className="slot-sub tabular">
-                        {items.length === 0
-                          ? 'Nothing logged'
-                          : `${slotTotals.calories} kcal · ${slotTotals.protein}g P`}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="slot-add-btn"
-                    aria-label={`Add food to ${label}`}
-                    onClick={() => setSlotSheet({ open: true, slot, tab: 'ai' })}
-                  >
-                    <Plus size={18} />
-                  </button>
-                </div>
-
-                {items.length === 0 ? (
-                  <div className="slot-empty">
-                    <span>Tap + to log what you ate</span>
-                    <button
-                      type="button"
-                      className="slot-link-btn"
-                      onClick={() => quickLogSuggested(slot, templateId)}
-                    >
-                      Use suggested
-                    </button>
-                  </div>
-                ) : (
-                  items.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className="food-item-btn"
-                      onClick={() => setEditingFood(item)}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minInlineSize: 0 }}>
-                        {item.photoThumb && (
-                          <img src={item.photoThumb} alt={item.name} className="food-item-thumb" />
-                        )}
-                        <div style={{ minInlineSize: 0 }}>
-                          <div style={{ fontSize: '0.86rem', fontWeight: 600, lineHeight: 1.25 }}>
-                            {item.name}
-                          </div>
-                          <div style={{ fontSize: '0.7rem', color: 'var(--text-soft)', marginTop: 2 }} className="tabular">
-                            {item.time ? `${item.time} · ` : ''}
-                            {(item.qtyMultiplier ?? 1) !== 1 ? `${item.qtyMultiplier}× · ` : ''}
-                            Tap to edit
-                          </div>
-                        </div>
-                      </div>
-                      <div className="tabular" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        <div style={{ fontSize: '0.84rem', fontWeight: 700 }}>{item.calories} kcal</div>
-                        <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--sky)' }}>
-                          {item.protein}g P
-                        </div>
-                      </div>
-                    </button>
-                  ))
-                )}
-              </section>
-            );
-          })}
-
-          {/* Compact Collapsible Daily Habits */}
-          <details className="clean-acc">
-            <summary>
-              <span>
-                Daily Habits ·{' '}
-                <span className="tabular" style={{ color: 'var(--text-soft)' }}>
-                  {currentLog.checkedRules.length}/{DIET_RULES.length}
-                </span>
-              </span>
-              <ChevronDown size={16} color="#6f7787" />
-            </summary>
-            <div style={{ padding: '0 0.95rem 0.6rem', borderTop: '1px solid var(--border)' }}>
-              {DIET_RULES.map((r) => (
-                <label key={r.id} className="check-label">
-                  <input
-                    type="checkbox"
-                    checked={currentLog.checkedRules.includes(r.id)}
-                    onChange={() => toggleDietRule(r.id)}
-                  />
-                  <span style={{ fontSize: '0.84rem' }}>{r.label}</span>
-                </label>
-              ))}
-            </div>
-          </details>
-        </main>
-      )}
-
-      {/* TAB 4: ANALYTICS */}
+      {/* TAB 3: ANALYTICS (Pure Fitness, Burn, Distance, Active Time & Weight) */}
       {tab === 'analytics' && (
         <main className="stack">
           <section className="card card-hero">
@@ -1326,6 +1129,31 @@ export default function App() {
             </div>
           </section>
 
+          {/* Cumulative Totals */}
+          <section className="grid-3">
+            <div className="metric-tile" style={{ padding: '0.8rem' }}>
+              <div className="micro-label">Total Burn</div>
+              <div className="tabular" style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--amber)' }}>
+                {analyticsStats.totalBurn.toLocaleString('en-IN')}
+              </div>
+              <div className="metric-foot">kcal</div>
+            </div>
+            <div className="metric-tile" style={{ padding: '0.8rem' }}>
+              <div className="micro-label">Distance</div>
+              <div className="tabular" style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--accent)' }}>
+                {analyticsStats.totalKm}
+              </div>
+              <div className="metric-foot">km</div>
+            </div>
+            <div className="metric-tile" style={{ padding: '0.8rem' }}>
+              <div className="micro-label">Active</div>
+              <div className="tabular" style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--sky)' }}>
+                {analyticsStats.totalMin}
+              </div>
+              <div className="metric-foot">min</div>
+            </div>
+          </section>
+
           <section className="card">
             <h2 className="card-title" style={{ marginBottom: '0.45rem' }}>
               Weight Trend
@@ -1350,51 +1178,31 @@ export default function App() {
             </form>
           </section>
 
-          <section className="grid-2">
-            <div className="metric-tile">
-              <div className="metric-top">Avg Steps / Day</div>
-              <div className="metric-num tabular" style={{ color: 'var(--accent)', fontSize: '1.3rem' }}>
-                {analyticsStats.avgSteps.toLocaleString('en-IN')}
-              </div>
-              <div className="metric-foot tabular">
-                {analyticsStats.stepDaysHit}/{analyticsStats.count} days hit goal
-              </div>
-            </div>
-            <div className="metric-tile">
-              <div className="metric-top">Avg Protein / Day</div>
-              <div className="metric-num tabular" style={{ color: 'var(--sky)', fontSize: '1.3rem' }}>
-                {analyticsStats.avgPro}
-                <span className="metric-unit">g</span>
-              </div>
-              <div className="metric-foot tabular">Avg {analyticsStats.avgCal} kcal/day</div>
-            </div>
-          </section>
-
           <section className="card">
             <div className="card-head" style={{ marginBottom: '0.35rem' }}>
-              <h2 className="card-title">Daily Steps</h2>
-              <span className="chip tabular">Goal {state.goals.stepsGoal.toLocaleString('en-IN')}</span>
+              <h2 className="card-title">Daily Calories Burned</h2>
+              <span className="chip chip-amber tabular">Avg {analyticsStats.avgBurn} kcal</span>
             </div>
             <BarChart
-              points={journeyDays.map((d) => ({ label: d.label, value: d.log.steps }))}
-              goal={state.goals.stepsGoal}
-              color="#38bdf8"
+              points={analyticsStats.computed.map((d) => ({
+                label: d.label,
+                value: d.act.totalBurnKcal,
+              }))}
+              goal={state.goals.burnGoalKcal}
+              color="#fb923c"
+              unit=" kcal"
             />
           </section>
 
           <section className="card">
             <div className="card-head" style={{ marginBottom: '0.35rem' }}>
-              <h2 className="card-title">Daily Protein</h2>
-              <span className="chip chip-sky tabular">Goal {state.goals.proteinGoal}g</span>
+              <h2 className="card-title">Daily Steps</h2>
+              <span className="chip chip-emerald tabular">Avg {analyticsStats.avgSteps.toLocaleString('en-IN')}</span>
             </div>
             <BarChart
-              points={journeyDays.map((d) => ({
-                label: d.label,
-                value: calcMacros(d.log.foods).protein,
-              }))}
-              goal={state.goals.proteinGoal}
+              points={analyticsStats.computed.map((d) => ({ label: d.label, value: d.act.steps }))}
+              goal={state.goals.stepsGoal}
               color="#38bdf8"
-              unit="g"
             />
           </section>
 
@@ -1416,15 +1224,15 @@ export default function App() {
                 </strong>
               </div>
               <div>
-                Protein ≥85%:{' '}
+                Burn Goal:{' '}
                 <strong className="tabular" style={{ color: 'var(--text)' }}>
-                  {analyticsStats.proDaysHit}/{analyticsStats.count}
+                  {analyticsStats.burnDaysHit}/{analyticsStats.count}
                 </strong>
               </div>
               <div>
-                Water ≥80%:{' '}
+                Active Min:{' '}
                 <strong className="tabular" style={{ color: 'var(--text)' }}>
-                  {analyticsStats.waterDaysHit}/{analyticsStats.count}
+                  {analyticsStats.activeDaysHit}/{analyticsStats.count}
                 </strong>
               </div>
             </div>
@@ -1519,7 +1327,7 @@ export default function App() {
                       </span>
                     </div>
                     <div style={{ fontSize: '0.72rem', color: 'var(--accent)', marginTop: 2 }}>
-                      {ph.timeline} · {ph.calories}
+                      {ph.timeline}
                     </div>
                     <p style={{ fontSize: '0.74rem', color: 'var(--text-soft)', marginTop: 4 }}>
                       {ph.description}
@@ -1548,14 +1356,13 @@ export default function App() {
         />
       )}
 
-      {/* Bottom Tab Bar */}
+      {/* Clean 3-Tab Bottom Navigation */}
       <nav className="tab-bar" aria-label="Main navigation">
         <div className="tab-bar-inner">
           {(
             [
-              { id: 'today', label: 'Today', Icon: Calendar },
+              { id: 'today', label: 'Today', Icon: Activity },
               { id: 'train', label: 'Train', Icon: Dumbbell },
-              { id: 'diet', label: 'Diet', Icon: Utensils },
               { id: 'analytics', label: 'Analytics', Icon: BarChart3 },
             ] as const
           ).map(({ id, label, Icon }) => (
@@ -1577,28 +1384,15 @@ export default function App() {
       </nav>
 
       {/* Modals */}
-      <StepsModal
-        open={stepsModalOpen}
-        currentSteps={currentLog.steps}
-        goal={state.goals.stepsGoal}
-        onSave={handleSaveSteps}
-        onClose={() => setStepsModalOpen(false)}
-      />
-
-      <SlotAddModal
-        open={slotSheet.open}
-        initialSlot={slotSheet.slot}
-        initialTab={slotSheet.tab}
-        recentFoods={recentFoods}
-        onAddEntries={addFoodEntries}
-        onClose={() => setSlotSheet((s) => ({ ...s, open: false }))}
-      />
-
-      <EditFoodModal
-        entry={editingFood}
-        onSave={updateFoodEntry}
-        onDelete={deleteFoodEntry}
-        onClose={() => setEditingFood(null)}
+      <ActivityModal
+        open={activityModalOpen}
+        steps={currentLog.steps}
+        distanceKmOverride={currentLog.distanceKmOverride}
+        activeMinOverride={currentLog.activeMinOverride}
+        caloriesBurnedOverride={currentLog.caloriesBurnedOverride}
+        stepsGoal={state.goals.stepsGoal}
+        onSave={saveActivity}
+        onClose={() => setActivityModalOpen(false)}
       />
 
       <ExerciseModal
@@ -1640,7 +1434,7 @@ export default function App() {
         </div>
         <div className="dialog-body">
           <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
-            Clears all logged workouts, steps, meals, weights, and PRs back to a clean Jan 1 start.
+            Clears all logged workouts, steps, distance, active time, weights, and PRs back to a clean Jan 1 start.
           </p>
           <div className="grid-2">
             <button type="button" className="btn btn-soft" autoFocus onClick={() => resetDialogRef.current?.close()}>
@@ -1650,7 +1444,7 @@ export default function App() {
               type="button"
               className="btn btn-danger"
               onClick={() => {
-                localStorage.removeItem('corecut_app_state_v3');
+                localStorage.removeItem('corecut_fitness_v4');
                 setState(getDefaultState());
                 resetDialogRef.current?.close();
                 setToast('Reset to Day 1');
