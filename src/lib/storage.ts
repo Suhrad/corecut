@@ -23,6 +23,10 @@ export interface CustomFoodItem {
   carbs?: number;
   fat?: number;
   serving?: string;
+  slot?: 'Breakfast' | 'Lunch' | 'Snack' | 'Dinner';
+  time?: string;
+  photoThumb?: string;
+  items?: { label: string; calories: number; protein: number }[];
   source?: 'ai' | 'local' | 'manual' | 'preset';
 }
 

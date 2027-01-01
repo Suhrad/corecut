@@ -1,6 +1,10 @@
 interface VercelReq {
   method?: string;
-  body?: { text?: string };
+  body?: {
+    text?: string;
+    imageBase64?: string;
+    mimeType?: string;
+  };
 }
 
 interface VercelRes {
@@ -9,19 +13,30 @@ interface VercelRes {
   setHeader: (k: string, v: string) => void;
 }
 
-const SYSTEM_PROMPT = `You are a precision Indian & Gujarati vegetarian nutrition estimator.
-Given a user's plain-text meal description (English, Hinglish, or Gujarati), return ONLY valid JSON matching:
+const SYSTEM_PROMPT = `You are a precision Indian & Gujarati vegetarian nutrition AI (knows Kathiyawadi/Gujarati home dishes like rotla, odo/ringan no odo, bhakri, thepla, undhiyu, sev tameta, dal dhokli, gathiya, khichdi, chaas, etc.).
+Analyze the user's text description AND/OR attached food photo.
+Extract:
+1. Meal slot inferred from words or time ("Breakfast" | "Lunch" | "Snack" | "Dinner")
+2. Exact time mentioned (e.g. "1:30 PM") if present, otherwise ""
+3. Careful math for fractions like "1/2 of 1/4th" = 1/8 = 0.125
+4. Individual item breakdown + rounded totals
+
+Return ONLY valid JSON matching:
 {
-  "name": "Short clean meal title",
-  "serving": "Concise portion summary",
+  "name": "Short clean meal summary",
+  "slot": "Breakfast" | "Lunch" | "Snack" | "Dinner",
+  "time": "1:30 PM",
+  "serving": "Concise total portion summary",
   "calories": number,
   "protein": number,
   "carbs": number,
   "fat": number,
-  "note": "Brief 1-sentence assumption note (e.g. toned milk, light ghee)"
+  "items": [
+    { "label": "1/8 Bajra Rotla", "calories": 26, "protein": 1 }
+  ],
+  "note": "1-sentence assumption note (e.g. home-cooked oil estimate, protein tip)"
 }
-Be realistic for Indian home-cooked portions (ghee, oil vaghar, bhakri, roti, dal, paneer, soya, chaas, gathiya).
-Round all numbers to integers. No markdown fences, just raw JSON.`;
+Round all numbers to integers. No markdown fences.`;
 
 export default async function handler(req: VercelReq, res: VercelRes) {
   res.setHeader('Cache-Control', 'no-store');
@@ -31,8 +46,11 @@ export default async function handler(req: VercelReq, res: VercelRes) {
   }
 
   const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
-  if (!text || text.length > 300) {
-    res.status(400).json({ error: 'Please enter a short meal description (1–300 chars).' });
+  const imageBase64 = typeof req.body?.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
+  const mimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType : 'image/jpeg';
+
+  if (!text && !imageBase64) {
+    res.status(400).json({ error: 'Provide meal text or a dish photo.' });
     return;
   }
 
@@ -41,6 +59,19 @@ export default async function handler(req: VercelReq, res: VercelRes) {
 
   try {
     if (geminiKey) {
+      const parts: Record<string, unknown>[] = [];
+      parts.push({
+        text: text || 'Identify every visible Indian/Gujarati dish in this photo, estimate realistic portions, calories, and macros.',
+      });
+      if (imageBase64) {
+        parts.push({
+          inline_data: {
+            mime_type: mimeType,
+            data: imageBase64,
+          },
+        });
+      }
+
       const r = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
           geminiKey
@@ -50,7 +81,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-            contents: [{ parts: [{ text }] }],
+            contents: [{ parts }],
             generationConfig: {
               temperature: 0.1,
               responseMimeType: 'application/json',
@@ -72,6 +103,19 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     }
 
     if (openaiKey) {
+      const userContent: Record<string, unknown>[] = [
+        {
+          type: 'text',
+          text: text || 'Identify every visible Indian/Gujarati dish in this photo, estimate realistic portions, calories, and macros.',
+        },
+      ];
+      if (imageBase64) {
+        userContent.push({
+          type: 'image_url',
+          image_url: { url: `data:${mimeType};base64,${imageBase64}` },
+        });
+      }
+
       const r = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -84,7 +128,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
           response_format: { type: 'json_object' },
           messages: [
             { role: 'system', content: SYSTEM_PROMPT },
-            { role: 'user', content: text },
+            { role: 'user', content: userContent },
           ],
         }),
       });

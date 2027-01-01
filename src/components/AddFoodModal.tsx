@@ -34,10 +34,10 @@ export function AddFoodModal({ open, onAdd, onClose }: AddFoodModalProps) {
     if (!query.trim()) return;
     setLoading(true);
     setError(null);
-    const result = await estimateFoodSmart(query.trim());
+    const { result, needsKeyForPhoto } = await estimateFoodSmart(query.trim());
     setLoading(false);
-    if (!result) {
-      setError('Could not recognize that dish — try naming items like "2 roti, dal, 100g paneer".');
+    if (needsKeyForPhoto || !result) {
+      setError('Could not recognize that dish — try naming items like "1 bowl salad, 1/2 of 1/4th rotla, odo".');
       return;
     }
     setPreview(result);
@@ -53,6 +53,9 @@ export function AddFoodModal({ open, onAdd, onClose }: AddFoodModalProps) {
       protein: Math.max(0, Math.round(preview.protein)),
       carbs: Math.round(preview.carbs),
       fat: Math.round(preview.fat),
+      slot: preview.slot,
+      time: preview.time,
+      items: preview.items,
       source: preview.source,
     });
     setQuery('');

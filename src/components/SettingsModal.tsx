@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
-import { X, Download, Upload, Copy, RotateCcw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { X, Download, Upload, Copy, RotateCcw, Sparkles } from 'lucide-react';
+import { getSavedGeminiKey, setSavedGeminiKey } from '../lib/foodEstimator';
 import { attachDialogLightDismissFallback, type UserGoals } from '../lib/storage';
 
 interface SettingsModalProps {
@@ -24,6 +25,7 @@ export function SettingsModal({
   onClose,
 }: SettingsModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const [geminiKey, setGeminiKey] = useState(() => getSavedGeminiKey());
 
   useEffect(() => {
     const d = ref.current;
@@ -127,6 +129,30 @@ export function SettingsModal({
               />
             </div>
           </div>
+        </div>
+
+        <div style={{ borderTop: '1px solid var(--border)', paddingTop: '0.85rem' }}>
+          <div className="micro-label" style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: '0.4rem' }}>
+            <Sparkles size={12} color="#34d399" /> AI Photo &amp; Meal Vision Key (Optional)
+          </div>
+          <p style={{ fontSize: '0.74rem', color: 'var(--text-soft)', marginBottom: '0.45rem', lineHeight: 1.4 }}>
+            Paste a free Google Gemini API key to enable <strong>real food photo scanning</strong> directly on your iPhone. Saved only on this device — never exported or sent to GitHub.
+          </p>
+          <input
+            className="text-input"
+            type="password"
+            placeholder="AIza... (optional)"
+            value={geminiKey}
+            onChange={(e) => {
+              setGeminiKey(e.target.value);
+              setSavedGeminiKey(e.target.value);
+            }}
+          />
+          {geminiKey && (
+            <div style={{ fontSize: '0.71rem', color: 'var(--accent)', marginTop: 4 }}>
+              Gemini Vision active on this device
+            </div>
+          )}
         </div>
 
         <div style={{ borderTop: '1px solid var(--border)', paddingTop: '0.85rem' }}>

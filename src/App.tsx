@@ -18,6 +18,8 @@ import {
   Moon,
   ChevronDown,
   ArrowUpRight,
+  Camera,
+  X,
 } from 'lucide-react';
 import {
   DAY_ORDER,
@@ -57,7 +59,12 @@ import {
   type SetLog,
   type UserGoals,
 } from './lib/storage';
-import { estimateFoodSmart, type EstimatedFood } from './lib/foodEstimator';
+import {
+  compressFoodImage,
+  estimateFoodSmart,
+  type EstimatedFood,
+  type MealSlot,
+} from './lib/foodEstimator';
 import { StepRing } from './components/StepRing';
 import { WeightChart } from './components/WeightChart';
 import { BarChart } from './components/BarChart';
@@ -116,11 +123,13 @@ export default function App() {
   const resetDialogRef = useRef<HTMLDialogElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Inline AI Food Estimator (Diet tab)
+  // Inline AI Food Estimator (Diet tab) — text + dish photo upload
   const [aiQuery, setAiQuery] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiPreview, setAiPreview] = useState<EstimatedFood | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [aiPhoto, setAiPhoto] = useState<{ base64: string; mimeType: string; dataUrl: string } | null>(null);
+  const foodPhotoRef = useRef<HTMLInputElement>(null);
 
   // Analytics inputs
   const [weightInput, setWeightInput] = useState('');
@@ -290,15 +299,34 @@ export default function App() {
     }));
   };
 
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressFoodImage(file);
+      setAiPhoto(compressed);
+      setAiError(null);
+    } catch {
+      setAiError('Could not load that image — try a JPEG or PNG photo.');
+    }
+    e.target.value = '';
+  };
+
   const handleInlineEstimate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!aiQuery.trim()) return;
+    if (!aiQuery.trim() && !aiPhoto) return;
     setAiLoading(true);
     setAiError(null);
-    const result = await estimateFoodSmart(aiQuery.trim());
+    const { result, needsKeyForPhoto } = await estimateFoodSmart(aiQuery.trim(), aiPhoto);
     setAiLoading(false);
+    if (needsKeyForPhoto) {
+      setAiError(
+        'Photo attached! Add a free Gemini key in Settings (top-right gear) for auto dish photo vision — or type a quick hint like "half rotla, odo".'
+      );
+      return;
+    }
     if (!result) {
-      setAiError('Try naming the food, e.g. "1 bhakri, 100g paneer, 1 cup chai".');
+      setAiError('Try naming the food, e.g. "1 bowl salad, 1/2 of 1/4th of rotla, odo".');
       return;
     }
     setAiPreview(result);
@@ -314,9 +342,14 @@ export default function App() {
       protein: Math.max(0, Math.round(aiPreview.protein)),
       carbs: Math.round(aiPreview.carbs),
       fat: Math.round(aiPreview.fat),
+      slot: aiPreview.slot,
+      time: aiPreview.time,
+      photoThumb: aiPhoto?.dataUrl,
+      items: aiPreview.items,
       source: aiPreview.source,
     });
     setAiQuery('');
+    setAiPhoto(null);
     setAiPreview(null);
   };
 
@@ -1067,11 +1100,11 @@ export default function App() {
             </div>
           </section>
 
-          {/* Inline AI Food Estimator */}
+          {/* Inline AI Food Estimator (Natural text + Dish Photo) */}
           <section className="ai-bar" aria-label="AI custom food logger">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span className="micro-label" style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--text)' }}>
-                <Sparkles size={13} color="#34d399" /> AI Food Estimator
+                <Sparkles size={13} color="#34d399" /> AI Meal Logger
               </span>
               <button
                 type="button"
@@ -1082,85 +1115,200 @@ export default function App() {
                 Presets
               </button>
             </div>
-            <form className="ai-input-row" onSubmit={handleInlineEstimate}>
-              <input
+            <form onSubmit={handleInlineEstimate} className="stack-sm">
+              <textarea
                 className="text-input"
-                type="text"
-                placeholder='e.g. "half bhakri, 30g gathiya, milk"'
+                rows={2}
+                placeholder='e.g. "Today afternoon at 1:30 I ate 1 bowl salad, 1/2 of 1/4th rotla, odo"'
                 value={aiQuery}
                 onChange={(e) => {
                   setAiQuery(e.target.value);
                   if (aiError) setAiError(null);
                 }}
               />
-              <button type="submit" className="btn btn-white btn-sm" disabled={aiLoading || !aiQuery.trim()}>
-                {aiLoading ? <span className="spinner" /> : 'Estimate'}
-              </button>
+              {aiPhoto && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.6rem',
+                    background: 'var(--surface-2)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 12,
+                    padding: '0.4rem',
+                  }}
+                >
+                  <img
+                    src={aiPhoto.dataUrl}
+                    alt="Uploaded meal"
+                    style={{ width: 56, height: 42, objectFit: 'cover', borderRadius: 8 }}
+                  />
+                  <span style={{ flex: 1, fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                    Dish photo attached
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    aria-label="Remove photo"
+                    onClick={() => setAiPhoto(null)}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <input
+                  ref={foodPhotoRef}
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={handlePhotoSelect}
+                />
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  aria-label="Upload dish photo"
+                  onClick={() => foodPhotoRef.current?.click()}
+                >
+                  <Camera size={15} /> Photo
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-white btn-sm"
+                  style={{ flex: 1 }}
+                  disabled={aiLoading || (!aiQuery.trim() && !aiPhoto)}
+                >
+                  {aiLoading ? <span className="spinner" /> : <Sparkles size={14} />}
+                  {aiLoading ? 'Analyzing...' : 'Auto-Detect & Estimate'}
+                </button>
+              </div>
             </form>
-            {aiError && <div style={{ fontSize: '0.75rem', color: 'var(--rose)' }}>{aiError}</div>}
+            {aiError && <div style={{ fontSize: '0.75rem', color: 'var(--amber)', lineHeight: 1.4 }}>{aiError}</div>}
             {aiPreview && (
               <div
                 style={{
                   background: 'var(--surface-2)',
                   border: '1px solid rgba(52,211,153,0.32)',
                   borderRadius: 14,
-                  padding: '0.8rem',
+                  padding: '0.85rem',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '0.55rem',
+                  gap: '0.6rem',
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <strong style={{ fontSize: '0.86rem' }}>{aiPreview.name}</strong>
                   <span className="chip chip-emerald">
-                    {aiPreview.source === 'ai' ? 'AI' : 'Smart'}
+                    {aiPreview.source === 'ai' ? 'AI Vision' : 'Smart Estimate'}
+                  </span>
+                  <span className="chip chip-sky tabular">
+                    {aiPreview.slot} · {aiPreview.time}
                   </span>
                 </div>
-                <div className="grid-2">
-                  <input
-                    className="text-input tabular"
-                    type="number"
-                    inputMode="numeric"
-                    aria-label="Estimated calories"
-                    value={aiPreview.calories}
-                    onChange={(e) => setAiPreview({ ...aiPreview, calories: Number(e.target.value) || 0 })}
-                  />
-                  <input
-                    className="text-input tabular"
-                    type="number"
-                    inputMode="numeric"
-                    aria-label="Estimated protein"
-                    value={aiPreview.protein}
-                    onChange={(e) => setAiPreview({ ...aiPreview, protein: Number(e.target.value) || 0 })}
-                  />
+
+                {/* Editable Slot Picker */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.3rem' }}>
+                  {(['Breakfast', 'Lunch', 'Snack', 'Dinner'] as MealSlot[]).map((sl) => (
+                    <button
+                      key={sl}
+                      type="button"
+                      className={`btn btn-sm ${aiPreview.slot === sl ? 'btn-white' : 'btn-soft'}`}
+                      style={{ fontSize: '0.7rem', paddingInline: 4, minBlockSize: 32 }}
+                      onClick={() => setAiPreview({ ...aiPreview, slot: sl })}
+                    >
+                      {sl}
+                    </button>
+                  ))}
                 </div>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-soft)' }}>
-                  kcal (left) · protein g (right) · Carbs ~{aiPreview.carbs}g · Fat ~{aiPreview.fat}g
+
+                {/* Item-by-item breakdown */}
+                {aiPreview.items.length > 0 && (
+                  <div style={{ borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)', paddingBlock: '0.45rem' }}>
+                    {aiPreview.items.map((it, i) => (
+                      <div
+                        key={i}
+                        style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', paddingBlock: 2 }}
+                        className="tabular"
+                      >
+                        <span style={{ color: 'var(--text)' }}>{it.label}</span>
+                        <span style={{ color: 'var(--text-muted)' }}>
+                          {it.calories} kcal · {it.protein}g P
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid-2">
+                  <div className="field">
+                    <label>Total kcal</label>
+                    <input
+                      className="text-input tabular"
+                      type="number"
+                      inputMode="numeric"
+                      value={aiPreview.calories}
+                      onChange={(e) => setAiPreview({ ...aiPreview, calories: Number(e.target.value) || 0 })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Protein (g)</label>
+                    <input
+                      className="text-input tabular"
+                      type="number"
+                      inputMode="numeric"
+                      value={aiPreview.protein}
+                      onChange={(e) => setAiPreview({ ...aiPreview, protein: Number(e.target.value) || 0 })}
+                    />
+                  </div>
+                </div>
+                <div style={{ fontSize: '0.71rem', color: 'var(--text-soft)', lineHeight: 1.4 }}>
+                  Carbs ~{aiPreview.carbs}g · Fat ~{aiPreview.fat}g. {aiPreview.note}
                 </div>
                 <div className="grid-2">
                   <button type="button" className="btn btn-soft btn-sm" onClick={() => setAiPreview(null)}>
                     Cancel
                   </button>
                   <button type="button" className="btn btn-white btn-sm" onClick={confirmAiPreview}>
-                    <Plus size={14} /> Add to Today
+                    <Plus size={14} /> Log to {aiPreview.slot}
                   </button>
                 </div>
               </div>
             )}
           </section>
 
-          {/* Extra Custom Logged Foods */}
+          {/* Logged Custom Meals (grouped by slot & time!) */}
           {currentLog.customFoods.length > 0 && (
             <section className="card">
               <div className="micro-label" style={{ marginBottom: '0.55rem' }}>
-                Logged Custom Foods
+                Logged Meals Today
               </div>
               {currentLog.customFoods.map((f) => (
-                <div key={f.id} className="list-row">
-                  <div style={{ minInlineSize: 0 }}>
-                    <div style={{ fontSize: '0.86rem', fontWeight: 600 }}>{f.name}</div>
-                    <div style={{ fontSize: '0.73rem', color: 'var(--text-soft)' }} className="tabular">
-                      {f.calories} kcal · <span style={{ color: 'var(--sky)' }}>{f.protein}g P</span>
+                <div key={f.id} className="list-row" style={{ alignItems: 'flex-start' }}>
+                  <div style={{ display: 'flex', gap: '0.65rem', minInlineSize: 0, flex: 1 }}>
+                    {f.photoThumb && (
+                      <img
+                        src={f.photoThumb}
+                        alt={f.name}
+                        style={{
+                          width: 48,
+                          height: 48,
+                          objectFit: 'cover',
+                          borderRadius: 10,
+                          flexShrink: 0,
+                          border: '1px solid var(--border)',
+                        }}
+                      />
+                    )}
+                    <div style={{ minInlineSize: 0 }}>
+                      {(f.slot || f.time) && (
+                        <div style={{ display: 'flex', gap: 6, marginBottom: 3, alignItems: 'center' }}>
+                          {f.slot && <span className="chip chip-sky" style={{ paddingBlock: 1, fontSize: '0.64rem' }}>{f.slot}</span>}
+                          {f.time && <span style={{ fontSize: '0.68rem', color: 'var(--text-soft)' }} className="tabular">{f.time}</span>}
+                        </div>
+                      )}
+                      <div style={{ fontSize: '0.84rem', fontWeight: 600, lineHeight: 1.3 }}>{f.name}</div>
+                      <div style={{ fontSize: '0.73rem', color: 'var(--text-soft)', marginTop: 2 }} className="tabular">
+                        {f.calories} kcal · <span style={{ color: 'var(--sky)' }}>{f.protein}g P</span>
+                      </div>
                     </div>
                   </div>
                   <button
