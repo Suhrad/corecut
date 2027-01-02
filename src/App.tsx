@@ -612,7 +612,7 @@ export default function App() {
   return (
     <div className="app-frame">
       {toast && (
-        <div className="toast" role="status" aria-live="polite">
+        <div className={`toast ${timer ? 'raised' : ''}`} role="status" aria-live="polite">
           {toast}
         </div>
       )}

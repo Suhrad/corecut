@@ -58,11 +58,8 @@ export function AnatomyStage({
 
   return (
     <div className="anatomy-stage" role="region" aria-label="Interactive muscle anatomy">
-      {/* Subtle gym ring backdrop echoing freegym's iconic circular gym plate */}
-      <div className="anatomy-ring" aria-hidden="true">
-        <span className="anatomy-ring-text top">CORECUT · 2027</span>
-        <span className="anatomy-ring-text bottom">ZERO EXCUSES</span>
-      </div>
+      {/* Subtle glowing Olympic ring plate backdrop echoing freegym */}
+      <div className="anatomy-ring" aria-hidden="true" />
 
       {/* Floating view toggle pills */}
       <div className="anatomy-controls" role="tablist" aria-label="Body angle">
