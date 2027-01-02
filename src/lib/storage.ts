@@ -60,6 +60,8 @@ export interface AppState {
   days: Record<string, DailyLog>;
   weightHistory: WeightEntry[];
   waistHistory: WaistEntry[];
+  exerciseSwaps?: Record<string, string>;
+  selectedWeek?: number;
 }
 
 const STORAGE_KEY = 'corecut_fitness_v4';
@@ -136,6 +138,8 @@ export function getDefaultState(): AppState {
     },
     weightHistory: [{ date: today, kg: 93 }],
     waistHistory: [],
+    exerciseSwaps: {},
+    selectedWeek: 1,
   };
 }
 

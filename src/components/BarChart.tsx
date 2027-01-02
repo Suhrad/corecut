@@ -27,13 +27,19 @@ export function BarChart({ points, goal, color, unit = '' }: BarChartProps) {
   const goalY = padTop + plotH - (goal / maxVal) * plotH;
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ height: 'auto' }} role="img" aria-label={`Bar chart against ${goal}${unit} goal`}>
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      width="100%"
+      style={{ height: 'auto' }}
+      role="img"
+      aria-label={`Bar chart against ${goal}${unit} goal`}
+    >
       <line
         x1={padX}
         x2={W - padX}
         y1={goalY}
         y2={goalY}
-        stroke="rgba(255,255,255,0.22)"
+        stroke="rgba(243,237,226,0.22)"
         strokeDasharray="3 3"
         strokeWidth="1"
       />
@@ -50,7 +56,7 @@ export function BarChart({ points, goal, color, unit = '' }: BarChartProps) {
               width={barW}
               height={plotH}
               rx={5}
-              fill="rgba(255,255,255,0.04)"
+              fill="rgba(243,237,226,0.06)"
             />
             {h > 0 && (
               <rect
@@ -59,17 +65,17 @@ export function BarChart({ points, goal, color, unit = '' }: BarChartProps) {
                 width={barW}
                 height={h}
                 rx={5}
-                fill={hit ? '#34d399' : color}
-                opacity={hit ? 1 : 0.78}
+                fill={hit ? '#2f9a57' : color}
+                opacity={hit ? 1 : 0.88}
               />
             )}
             <text
               x={x + barW / 2}
               y={H - 6}
-              fill="#71717a"
+              fill="#a3afb7"
               fontSize="8.5"
               textAnchor="middle"
-              fontWeight="500"
+              fontWeight="600"
             >
               {points.length <= 7 ? pt.label : i % 2 === 0 || i === points.length - 1 ? pt.label : ''}
             </text>

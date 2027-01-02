@@ -38,39 +38,33 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
 
   return (
     <div
-      className="app-shell"
+      className="login-wrap"
       style={{
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'center',
         paddingBottom: 'max(2rem, env(safe-area-inset-bottom, 0px))',
       }}
     >
-      <div className="card card-hero" style={{ padding: '1.5rem 1.25rem' }}>
+      <div className="login-card">
         <div
           style={{
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             textAlign: 'center',
-            marginBottom: '1.35rem',
+            marginBottom: '1.4rem',
           }}
         >
-          <div
-            className="squircle sq-emerald"
-            style={{ inlineSize: 48, blockSize: 48, borderRadius: 15, marginBottom: '0.85rem' }}
-          >
+          <div className="login-badge">
             <Lock size={22} />
           </div>
-          <h1 style={{ fontSize: '1.4rem', fontWeight: 700, letterSpacing: '-0.03em' }}>
-            CoreCut
+          <h1 className="wordmark" style={{ fontSize: '2rem', marginTop: '0.65rem' }}>
+            corecut
           </h1>
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-soft)', marginTop: 4 }}>
-            Private personal tracker · Sign in to continue
+          <p style={{ fontSize: '0.82rem', color: 'var(--dim)', marginTop: 6 }}>
+            Private fitness tracker · Sign in to continue
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="stack-sm" style={{ gap: '0.8rem' }}>
+        <form onSubmit={handleSubmit} className="stack-sm" style={{ gap: '0.85rem' }}>
           <div className="field">
             <label htmlFor="login-email">Email</label>
             <input
@@ -114,7 +108,7 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
                   minBlockSize: 38,
                   display: 'grid',
                   placeItems: 'center',
-                  color: 'var(--text-soft)',
+                  color: 'var(--dim)',
                 }}
               >
                 {showPass ? <EyeOff size={17} /> : <Eye size={17} />}
@@ -123,29 +117,19 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
           </div>
 
           {error && (
-            <div
-              role="alert"
-              style={{
-                fontSize: '0.78rem',
-                color: 'var(--rose)',
-                background: 'var(--rose-dim)',
-                border: '1px solid rgba(251,113,133,0.28)',
-                borderRadius: 10,
-                padding: '0.55rem 0.75rem',
-              }}
-            >
+            <div role="alert" className="login-error">
               {error}
             </div>
           )}
 
           <button
             type="submit"
-            className="btn btn-white btn-full"
+            className="btn btn-hot btn-full"
             disabled={loading}
-            style={{ marginTop: '0.25rem' }}
+            style={{ marginTop: '0.3rem' }}
           >
             {loading ? <span className="spinner" /> : 'Sign In'}
-            {!loading && <ArrowRight size={15} />}
+            {!loading && <ArrowRight size={16} />}
           </button>
         </form>
       </div>

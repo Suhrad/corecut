@@ -1,4 +1,4 @@
-const CACHE_NAME = 'corecut-v6';
+const CACHE_NAME = 'corecut-v7';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

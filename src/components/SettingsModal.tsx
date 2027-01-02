@@ -143,7 +143,7 @@ export function SettingsModal({
           <div className="micro-label" style={{ marginBottom: '0.4rem' }}>
             Samsung Watch Shortcut Link
           </div>
-          <p style={{ fontSize: '0.75rem', color: 'var(--text-soft)', marginBottom: '0.45rem', lineHeight: 1.4 }}>
+          <p style={{ fontSize: '0.75rem', color: 'var(--dim)', marginBottom: '0.45rem', lineHeight: 1.4 }}>
             Opening this URL auto-saves your daily steps straight to Today (works with Android HTTP Shortcuts / MacroDroid):
           </p>
           <div className="code-line">{watchUrl}</div>

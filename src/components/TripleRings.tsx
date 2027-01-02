@@ -6,22 +6,22 @@ interface TripleRingsProps {
 
 export function TripleRings({ stepsPct, proteinPct, workoutPct }: TripleRingsProps) {
   const rings = [
-    { r: 54, pct: Math.min(100, Math.max(0, stepsPct)), color: '#34d399', track: 'rgba(52,211,153,0.16)' },
-    { r: 41, pct: Math.min(100, Math.max(0, proteinPct)), color: '#38bdf8', track: 'rgba(56,189,248,0.16)' },
-    { r: 28, pct: Math.min(100, Math.max(0, workoutPct)), color: '#fb923c', track: 'rgba(251,146,60,0.16)' },
+    { r: 54, pct: Math.min(100, Math.max(0, stepsPct)), color: '#2f9a57', track: 'rgba(47,154,87,0.2)' },
+    { r: 41, pct: Math.min(100, Math.max(0, proteinPct)), color: '#4f8df7', track: 'rgba(79,141,247,0.2)' },
+    { r: 28, pct: Math.min(100, Math.max(0, workoutPct)), color: '#ff5a2e', track: 'rgba(255,90,46,0.2)' },
   ];
 
   return (
     <svg
-      width="132"
-      height="132"
+      width="126"
+      height="126"
       viewBox="0 0 132 132"
-      aria-label={`Steps ${stepsPct}%, Protein ${proteinPct}%, Workout ${workoutPct}%`}
+      aria-label={`Steps ${stepsPct}%, Active time ${proteinPct}%, Burned ${workoutPct}%`}
       style={{ flexShrink: 0 }}
     >
       <defs>
         <filter id="ringGlow" x="-30%" y="-30%" width="160%" height="160%">
-          <feGaussianBlur stdDeviation="2.5" result="blur" />
+          <feGaussianBlur stdDeviation="2.2" result="blur" />
           <feMerge>
             <feMergeNode in="blur" />
             <feMergeNode in="SourceGraphic" />
@@ -54,7 +54,7 @@ export function TripleRings({ stepsPct, proteinPct, workoutPct }: TripleRingsPro
                 strokeDashoffset={off}
                 transform="rotate(-90 66 66)"
                 filter="url(#ringGlow)"
-                style={{ transition: 'stroke-dashoffset 0.45s cubic-bezier(0.22, 1, 0.36, 1)' }}
+                style={{ transition: 'stroke-dashoffset 0.45s cubic-bezier(0.2, 0.8, 0.3, 1)' }}
               />
             )}
           </g>

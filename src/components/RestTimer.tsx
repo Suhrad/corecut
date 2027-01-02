@@ -1,62 +1,67 @@
-import { Pause, Play, Plus, X, Timer } from 'lucide-react';
+import { useEffect } from 'react';
+import { Pause, Play } from 'lucide-react';
 
 interface RestTimerProps {
   secondsLeft: number;
+  totalSeconds: number;
   running: boolean;
   label: string;
   onToggle: () => void;
-  onAdd15: () => void;
+  onAdd30: () => void;
   onClose: () => void;
 }
 
 export function RestTimer({
   secondsLeft,
+  totalSeconds,
   running,
   label,
   onToggle,
-  onAdd15,
+  onAdd30,
   onClose,
 }: RestTimerProps) {
   const mins = Math.floor(secondsLeft / 60);
   const secs = String(secondsLeft % 60).padStart(2, '0');
+  const pct = totalSeconds > 0 ? Math.max(0, Math.min(1, secondsLeft / totalSeconds)) : 0;
+
+  useEffect(() => {
+    const prev = document.title;
+    if (running && secondsLeft > 0) {
+      document.title = `${mins}:${secs} rest · CoreCut`;
+    } else if (secondsLeft === 0) {
+      document.title = `Go! · CoreCut`;
+    }
+    return () => {
+      document.title = prev || 'CoreCut';
+    };
+  }, [mins, secs, running, secondsLeft]);
 
   return (
     <div className="rest-bar" role="region" aria-label="Rest timer">
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', minInlineSize: 0 }}>
-        <Timer size={17} color="#34d399" aria-hidden="true" />
-        <div style={{ minInlineSize: 0 }}>
-          <div className="tabular" style={{ fontSize: '1.15rem', fontWeight: 700, lineHeight: 1.1 }}>
-            {mins}:{secs}
-          </div>
-          <div
-            style={{
-              fontSize: '0.68rem',
-              color: 'var(--text-soft)',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            {secondsLeft === 0 ? 'Next set ready' : label}
-          </div>
+      <div className="rest-left">
+        <b className="tabular">{mins}:{secs}</b>
+        <div className="rest-meta">
+          <span className="rest-title">{secondsLeft === 0 ? 'Go!' : 'Rest'}</span>
+          <span className="rest-sub">{secondsLeft === 0 ? 'Next set ready' : label}</span>
         </div>
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-        <button type="button" className="btn btn-soft btn-sm" onClick={onAdd15}>
-          <Plus size={13} /> 15s
-        </button>
+      <div className="rest-actions">
         <button
           type="button"
-          className="btn btn-white btn-sm"
+          className="rest-btn"
           aria-label={running ? 'Pause timer' : 'Resume timer'}
           onClick={onToggle}
         >
-          {running ? <Pause size={13} /> : <Play size={13} />}
+          {running ? <Pause size={14} /> : <Play size={14} />}
         </button>
-        <button type="button" className="btn btn-ghost btn-sm" aria-label="Close timer" onClick={onClose}>
-          <X size={15} />
+        <button type="button" className="rest-btn" onClick={onAdd30}>
+          +30 s
+        </button>
+        <button type="button" className="rest-btn skip" onClick={onClose}>
+          Skip
         </button>
       </div>
+      <i className="rest-progress" style={{ transform: `scaleX(${pct})` }} aria-hidden="true" />
     </div>
   );
 }

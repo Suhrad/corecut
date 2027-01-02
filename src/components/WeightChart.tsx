@@ -10,7 +10,7 @@ export function WeightChart({ entries, targetWeight }: WeightChartProps) {
   if (sorted.length < 2) {
     return (
       <div className="empty-note">
-        Day 1 recorded at <strong style={{ color: 'var(--text)' }}>{sorted[0]?.kg ?? 93} kg</strong>.
+        Day 1 recorded at <strong style={{ color: 'var(--ink)' }}>{sorted[0]?.kg ?? 93} kg</strong>.
         Log tomorrow morning’s weigh-in to start your live trend curve.
       </div>
     );
@@ -38,8 +38,8 @@ export function WeightChart({ entries, targetWeight }: WeightChartProps) {
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ height: 'auto' }} role="img" aria-label="Weight trend chart">
       <defs>
         <linearGradient id="wtGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#34d399" stopOpacity="0.22" />
-          <stop offset="100%" stopColor="#34d399" stopOpacity="0" />
+          <stop offset="0%" stopColor="#ff5a2e" stopOpacity="0.28" />
+          <stop offset="100%" stopColor="#ff5a2e" stopOpacity="0" />
         </linearGradient>
       </defs>
       <line
@@ -47,23 +47,23 @@ export function WeightChart({ entries, targetWeight }: WeightChartProps) {
         x2={W - padX}
         y1={targetY}
         y2={targetY}
-        stroke="#38bdf8"
+        stroke="#f0b51e"
         strokeDasharray="4 4"
         strokeWidth="1.2"
-        opacity="0.7"
+        opacity="0.75"
       />
-      <text x={W - padX} y={targetY - 5} fill="#38bdf8" fontSize="9.5" textAnchor="end" fontWeight="600">
+      <text x={W - padX} y={targetY - 5} fill="#f0b51e" fontSize="9.5" textAnchor="end" fontWeight="700">
         Goal {targetWeight} kg
       </text>
       <path d={area} fill="url(#wtGrad)" />
-      <path d={line} fill="none" stroke="#34d399" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={line} fill="none" stroke="#ff5a2e" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
       {sorted.map((e, i) => (
-        <circle key={e.date} cx={toX(i)} cy={toY(e.kg)} r={i === sorted.length - 1 ? 4 : 2.6} fill="#34d399" />
+        <circle key={e.date} cx={toX(i)} cy={toY(e.kg)} r={i === sorted.length - 1 ? 4.2 : 2.8} fill="#f3ede2" stroke="#ff5a2e" strokeWidth="1.5" />
       ))}
-      <text x={padX} y={H - 4} fill="#71717a" fontSize="9" fontWeight="500">
+      <text x={padX} y={H - 4} fill="#a3afb7" fontSize="9" fontWeight="600">
         {formatShortDate(sorted[0].date)} · {sorted[0].kg}
       </text>
-      <text x={W - padX} y={H - 4} fill="#fafafa" fontSize="9" textAnchor="end" fontWeight="600">
+      <text x={W - padX} y={H - 4} fill="#f3ede2" fontSize="9" textAnchor="end" fontWeight="700">
         {formatShortDate(sorted[sorted.length - 1].date)} · {sorted[sorted.length - 1].kg}
       </text>
     </svg>

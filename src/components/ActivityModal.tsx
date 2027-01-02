@@ -67,7 +67,7 @@ export function ActivityModal({
     >
       <div className="dialog-head">
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <Watch size={18} color="#34d399" aria-hidden="true" />
+          <Watch size={18} color="#ff5a2e" aria-hidden="true" />
           <h1 id="activity-title" style={{ fontSize: '1rem', fontWeight: 700 }}>
             Log Watch Activity
           </h1>
@@ -106,7 +106,7 @@ export function ActivityModal({
             autoFocus
             style={{ fontSize: '1.6rem', fontWeight: 700, textAlign: 'center', paddingBlock: '0.75rem' }}
           />
-          <div style={{ fontSize: '0.74rem', color: 'var(--text-soft)', textAlign: 'center' }} className="tabular">
+          <div style={{ fontSize: '0.74rem', color: 'var(--dim)', textAlign: 'center' }} className="tabular">
             {parsedSteps >= stepsGoal
               ? `Goal crushed (+${(parsedSteps - stepsGoal).toLocaleString('en-IN')})`
               : `${(stepsGoal - parsedSteps).toLocaleString('en-IN')} left · Est. ${autoKm} km`}
@@ -171,7 +171,7 @@ export function ActivityModal({
           </div>
         </div>
 
-        <button type="submit" className="btn btn-white btn-full">
+        <button type="submit" className="btn btn-hot btn-full">
           Save Activity
         </button>
       </form>
